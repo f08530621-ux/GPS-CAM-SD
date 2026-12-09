@@ -35,6 +35,7 @@ export interface PhotoRecord {
   captureTime: string | null;
   timeSource: 'device' | 'photo-exif' | 'manual' | 'unknown';
   location: GeoLocation;
+  originalLocation: GeoLocation;
   exportHasEditedExif: boolean;
 }
 

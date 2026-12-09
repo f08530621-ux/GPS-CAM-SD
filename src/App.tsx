@@ -201,13 +201,17 @@ export default function App() {
     };
   }, [cameraOpen, isCameraTab, sourceBlob, facing, resolution]);
 
-  useEffect(() => {
-    return () => {
-      if (sourceUrl) URL.revokeObjectURL(sourceUrl);
-      if (exportUrl) URL.revokeObjectURL(exportUrl);
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-    };
-  }, [sourceUrl, exportUrl]);
+  useEffect(() => () => {
+    if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+  }, [sourceUrl]);
+
+  useEffect(() => () => {
+    if (exportUrl) URL.revokeObjectURL(exportUrl);
+  }, [exportUrl]);
+
+  useEffect(() => () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
 
   useEffect(() => {
     setLatitudeInput(location.latitude === null ? '' : String(location.latitude));
@@ -524,7 +528,8 @@ export default function App() {
       title: `${sourceName.replace(/\.[^.]+$/, '') || 'GPS Camera photo'}`,
       image: exportBlob, originalImage: sourceBlob, mimeType: exportBlob.type,
       captureMode: mode, captureTime, timeSource: timeEdited ? 'manual' : timeSource,
-      location: { ...location }, exportHasEditedExif: exportExif
+      location: { ...location }, originalLocation: { ...actualLocation },
+      exportHasEditedExif: exportExif
     };
     try {
       await savePhoto(record);
@@ -756,7 +761,7 @@ function PhotoCard({ photo, onDelete }: { photo: PhotoRecord; onDelete: () => vo
   return <article className="photo-card">
     <button className="photo-thumb" onClick={() => setExpanded((value) => !value)} aria-label="Toggle photo details">{url && <img src={url} alt={photo.title} />}<span className="photo-open"><Focus size={16} /></span></button>
     <div className="photo-card-info"><b title={photo.title}>{photo.title}</b><span>{new Date(photo.createdAt).toLocaleString()}</span><small>{sourceLabel(photo.location.source)} · {photo.mimeType.replace('image/', '').toUpperCase()}</small></div>
-    {expanded && <div className="photo-expanded"><p>{photo.location.address || formatCoordinates(photo.location.latitude, photo.location.longitude)}</p><span>{photo.timeSource === 'manual' ? 'Displayed time manually set' : photo.timeSource === 'device' ? 'Device capture time' : photo.timeSource === 'photo-exif' ? 'Original photo EXIF time' : 'Time not verified'}</span><a href={url} download={`${photo.title}-gps.jpg`}>Download again</a></div>}
+    {expanded && <div className="photo-expanded"><p>Displayed location: {photo.location.address || formatCoordinates(photo.location.latitude, photo.location.longitude)}</p><span>{photo.location.source === 'manual' ? 'Displayed location manually set' : sourceLabel(photo.location.source)}</span><p>Original capture GPS: {photo.originalLocation.latitude !== null ? formatCoordinates(photo.originalLocation.latitude, photo.originalLocation.longitude) : 'Not available'}</p><span>{photo.timeSource === 'manual' ? 'Displayed time manually set' : photo.timeSource === 'device' ? 'Device capture time' : photo.timeSource === 'photo-exif' ? 'Original photo EXIF time' : 'Time not verified'}</span><a href={url} download={`${photo.title}-gps.jpg`}>Download again</a></div>}
     <button className="icon-button danger photo-delete" onClick={onDelete} aria-label="Delete photo"><Trash2 size={15} /></button>
   </article>;
 }
