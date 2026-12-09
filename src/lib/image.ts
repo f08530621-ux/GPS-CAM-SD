@@ -112,10 +112,27 @@ function drawBrand(ctx: CanvasRenderingContext2D, x: number, y: number, size: nu
 function loadMapTile(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
+    let settled = false;
+    const timeout = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      image.src = '';
+      reject(new Error('Map tile request timed out'));
+    }, 1400);
     image.crossOrigin = 'anonymous';
     image.referrerPolicy = 'strict-origin-when-cross-origin';
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Map tile unavailable'));
+    image.onload = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      resolve(image);
+    };
+    image.onerror = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      reject(new Error('Map tile unavailable'));
+    };
     image.src = url;
   });
 }
@@ -416,33 +433,38 @@ export async function renderStampedImage(
   options: WatermarkOptions
 ): Promise<{ blob: Blob; exifWritten: boolean }> {
   const image = await blobToImage(originalBlob);
-  const radians = ((rotation % 360) * Math.PI) / 180;
-  const swapped = Math.abs(rotation % 180) === 90;
+  const normalizedRotation = ((rotation % 360) + 360) % 360;
+  const radians = (normalizedRotation * Math.PI) / 180;
+  const swapped = normalizedRotation === 90 || normalizedRotation === 270;
   const orientedWidth = swapped ? image.naturalHeight : image.naturalWidth;
   const orientedHeight = swapped ? image.naturalWidth : image.naturalHeight;
-  const orientedCanvas = document.createElement('canvas');
-  orientedCanvas.width = orientedWidth;
-  orientedCanvas.height = orientedHeight;
-  const orientedCtx = orientedCanvas.getContext('2d');
-  if (!orientedCtx) throw new Error('Canvas is not available in this browser.');
-  orientedCtx.translate(orientedWidth / 2, orientedHeight / 2);
-  orientedCtx.rotate(radians);
-  orientedCtx.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
-
   const sx = Math.max(0, Math.min(orientedWidth - 1, orientedWidth * crop.x / 100));
   const sy = Math.max(0, Math.min(orientedHeight - 1, orientedHeight * crop.y / 100));
   const sw = Math.max(1, Math.min(orientedWidth - sx, orientedWidth * crop.width / 100));
   const sh = Math.max(1, Math.min(orientedHeight - sy, orientedHeight * crop.height / 100));
+  let orientedCanvas: HTMLCanvasElement | null = null;
+  if (normalizedRotation !== 0) {
+    orientedCanvas = document.createElement('canvas');
+    orientedCanvas.width = orientedWidth;
+    orientedCanvas.height = orientedHeight;
+    const orientedCtx = orientedCanvas.getContext('2d', { alpha: false });
+    if (!orientedCtx) throw new Error('Canvas is not available in this browser.');
+    orientedCtx.translate(orientedWidth / 2, orientedHeight / 2);
+    orientedCtx.rotate(radians);
+    orientedCtx.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
+  }
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(sw);
-  canvas.height = Math.round(sh);
-  const ctx = canvas.getContext('2d');
+  canvas.width = Math.max(1, Math.round(sw));
+  canvas.height = Math.max(1, Math.round(sh));
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
   if (!ctx) throw new Error('Canvas is not available in this browser.');
-  ctx.drawImage(orientedCanvas, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  if (orientedCanvas) ctx.drawImage(orientedCanvas, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  else ctx.drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
   const mapPreview = options.showMapPreview ? await createMapPreview(options.location).catch(() => null) : null;
   drawWatermark(ctx, canvas.width, canvas.height, options, mapPreview);
-
-  const jpegUrl = canvas.toDataURL('image/jpeg', options.quality);
+  const jpegBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', options.quality));
+  if (!jpegBlob) throw new Error('The JPEG encoder could not create the stamped photograph.');
+  const jpegUrl = await blobAsDataUrl(jpegBlob);
   try {
     const metadata = piexif.load(jpegUrl);
     metadata['0th'] = metadata['0th'] ?? {};
@@ -491,7 +513,6 @@ export async function renderStampedImage(
     const response = await fetch(stampedUrl);
     return { blob: await response.blob(), exifWritten: true };
   } catch {
-    const response = await fetch(jpegUrl);
-    return { blob: await response.blob(), exifWritten: false };
+    return { blob: jpegBlob, exifWritten: false };
   }
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   Aperture, ArrowLeftRight, Camera, Check, ChevronDown, Clock3,
   Copy, Crosshair, Download, FileImage, Focus, ImagePlus, Info, LocateFixed, Pencil,
@@ -21,6 +22,30 @@ const NAV_ITEMS: Array<{ id: Tab; label: string; icon: typeof Camera }> = [
 ];
 
 const TIMEZONES = ['Local device', 'Asia/Kolkata', 'UTC', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'Europe/Paris', 'America/New_York', 'America/Los_Angeles', 'Australia/Sydney'];
+
+interface NativeGalleryPlugin {
+  saveImage(options: { data: string; fileName: string }): Promise<{ uri: string; fileName: string; relativePath: string }>;
+}
+const NativeGallery = registerPlugin<NativeGalleryPlugin>('Gallery');
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const value = typeof reader.result === 'string' ? reader.result : '';
+      const comma = value.indexOf(',');
+      if (comma < 0) reject(new Error('Could not prepare the JPEG for Android Gallery.'));
+      else resolve(value.slice(comma + 1));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read the finished JPEG.'));
+    reader.readAsDataURL(blob);
+  });
+}
+async function saveBlobToAndroidGallery(blob: Blob, fileName: string) {
+  if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('Gallery')) {
+    throw new Error('The Android Gallery writer is unavailable. Install the latest GPS Camera APK.');
+  }
+  return NativeGallery.saveImage({ data: await blobToBase64(blob), fileName });
+}
 
 function toLocalInputValue(date: Date) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -113,6 +138,7 @@ export default function App() {
   const [exportExif, setExportExif] = useState(false);
   const [rendering, setRendering] = useState(false);
   const [savingPhoto, setSavingPhoto] = useState(false);
+  const [savedToDevice, setSavedToDevice] = useState(false);
   const [showFinal, setShowFinal] = useState(false);
   const [savedPhotoId, setSavedPhotoId] = useState('');
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -124,12 +150,14 @@ export default function App() {
   const mode: Mode = tab === 'custom' ? 'custom' : tab === 'upload' ? 'upload' : 'direct';
   const isCameraTab = tab === 'camera' || tab === 'custom';
   const hasImage = Boolean(sourceBlob);
+  const deviceGalleryAvailable = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Gallery');
 
   const invalidateExport = () => {
     setExportBlob(null);
     setExportUrl('');
     setExportExif(false);
     setSavedPhotoId('');
+    setSavedToDevice(false);
     setShowFinal(false);
   };
 
@@ -180,8 +208,9 @@ export default function App() {
           audio: false,
           video: {
             facingMode: { ideal: facing },
-            width: { ideal: resolution === 'high' ? 3840 : 1920 },
-            height: { ideal: resolution === 'high' ? 2160 : 1080 }
+            width: { ideal: resolution === 'high' ? 2560 : 1920, max: resolution === 'high' ? 2560 : 1920 },
+            height: { ideal: resolution === 'high' ? 1440 : 1080, max: resolution === 'high' ? 1440 : 1080 },
+            frameRate: { ideal: 30, max: 30 }
           }
         });
         if (cancelled) { stream.getTracks().forEach((track) => track.stop()); return; }
@@ -267,7 +296,7 @@ export default function App() {
     setNotice(next.source === 'manual' ? 'Custom location selected. It will be labelled as manually set.' : 'Location information updated.');
   };
 
-  const loadBlob = async (blob: Blob, name: string, imported: boolean) => {
+  const loadBlob = async (blob: Blob, name: string, imported: boolean, scanExif = true) => {
     const nextUrl = URL.createObjectURL(blob);
     setSourceBlob(blob);
     setSourceName(name);
@@ -275,10 +304,11 @@ export default function App() {
     setExportBlob(null);
     setExportUrl((previous) => { if (previous) URL.revokeObjectURL(previous); return ''; });
     setSavedPhotoId('');
+    setSavedToDevice(false);
     setShowFinal(false);
     setCrop({ x: 0, y: 0, width: 100, height: 100 });
     setRotation(0);
-    const metadata = await readExif(blob);
+    const metadata = scanExif ? await readExif(blob) : {};
     setExif(metadata);
     if (imported) {
       if (metadata.latitude !== undefined && metadata.longitude !== undefined && coordinatesAreValid(metadata.latitude, metadata.longitude)) {
@@ -334,10 +364,10 @@ export default function App() {
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d', { alpha: false, desynchronized: true });
     if (!context) { setError('Could not prepare the camera image.'); return; }
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.97));
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.93));
     if (!blob) { setError('The camera could not encode this photograph.'); return; }
     const now = new Date();
     const captureIso = now.toISOString();
@@ -352,8 +382,10 @@ export default function App() {
       setLatitudeInput('');
       setLongitudeInput('');
     }
-    await loadBlob(blob, `GPS-CAM-${now.toISOString().replace(/[:.]/g, '-')}.jpg`, false);
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
     setCameraOpen(false);
+    await loadBlob(blob, `GPS-CAM-${now.toISOString().replace(/[:.]/g, '-')}.jpg`, false, false);
     if (tab === 'camera' || tab === 'custom') {
       void getDeviceLocation().then(async (gps) => {
         const capturedGps: GeoLocation = { ...gps, source: 'device-gps' };
@@ -571,32 +603,64 @@ export default function App() {
   };
 
   const persistExport = async () => {
-    if (!sourceBlob || !exportBlob || savingPhoto || savedPhotoId) return;
+    if (!sourceBlob || !exportBlob || savingPhoto) return;
+    const canSaveLocally = !savedPhotoId;
+    const canSaveToGallery = deviceGalleryAvailable && !savedToDevice;
+    if (!canSaveLocally && !canSaveToGallery) return;
     setSavingPhoto(true);
     setError('');
+    setNotice('');
+
+    const recordId = savedPhotoId || crypto.randomUUID();
+    const safeBaseName = (sourceName.replace(/\\.[^.]+$/, '') || 'gps-camera-photo').replace(/[^a-z0-9._-]+/gi, '_');
+    const fileName = `${safeBaseName}-gps-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`;
     const record: PhotoRecord = {
-      id: crypto.randomUUID(), createdAt: new Date().toISOString(),
-      title: sourceName.replace(/\.[^.]+$/, '') || 'GPS Camera photo',
-      image: exportBlob, originalImage: sourceBlob, mimeType: exportBlob.type,
+      id: recordId, createdAt: new Date().toISOString(),
+      title: sourceName.replace(/\\.[^.]+$/, '') || 'GPS Camera photo',
+      image: exportBlob, mimeType: exportBlob.type || 'image/jpeg',
       captureMode: mode, captureTime, timeSource: timeEdited ? 'manual' : timeSource, captureTimeSource,
       location: { ...location }, originalLocation: { ...actualLocation },
       exportHasEditedExif: exportExif
     };
+    let localSaved = Boolean(savedPhotoId);
+    let gallerySaved = savedToDevice;
+    let localFailure = '';
+    let galleryFailure = '';
     try {
-      const originalWasStored = await savePhoto(record);
-      setSavedPhotoId(record.id);
-      await refreshLocalData();
-      setNotice(originalWasStored
-        ? 'Stamped JPEG saved in My Photos. The original is retained in this session.'
-        : 'Stamped JPEG saved in My Photos. Device storage was tight, so duplicate saved originals were removed to make room.');
-    } catch (saveFailure) {
-      const message = saveFailure instanceof Error ? saveFailure.message : '';
-      setError(message === 'DEVICE_STORAGE_FULL'
-        ? 'Device storage is full. Delete older photos or export the JPEG to your device instead.'
-        : 'Could not save this photo to My Photos. Your original remains open; use Save / Share JPEG to export it.');
-    } finally {
-      setSavingPhoto(false);
+      if (deviceGalleryAvailable && !gallerySaved) {
+        await saveBlobToAndroidGallery(exportBlob, fileName);
+        gallerySaved = true;
+        setSavedToDevice(true);
+      }
+    } catch (failure) {
+      galleryFailure = failure instanceof Error ? failure.message : 'Android could not write this photo to the shared Pictures folder.';
     }
+    try {
+      if (!localSaved) {
+        await savePhoto(record);
+        localSaved = true;
+        setSavedPhotoId(record.id);
+      }
+    } catch (failure) {
+      const message = failure instanceof Error ? failure.message : '';
+      localFailure = message === 'DEVICE_STORAGE_FULL'
+        ? 'The app photo library is full. Delete older photos from My Photos and retry.'
+        : 'The app could not confirm the saved photo in My Photos. Check app storage and retry.';
+    }
+
+    await refreshLocalData();
+    if (localSaved && (!deviceGalleryAvailable || gallerySaved)) {
+      setNotice(deviceGalleryAvailable
+        ? 'Saved successfully to Android Gallery → Pictures/GPS Camera and to GPS Camera → My Photos.'
+        : 'Saved successfully to GPS Camera → My Photos. Use Save / Share JPEG to export a copy to your device.');
+    } else if (localSaved && galleryFailure) {
+      setError(`Saved in GPS Camera → My Photos, but Android Gallery could not save the device copy: ${galleryFailure} Tap the save button again to retry.`);
+    } else if (gallerySaved && localFailure) {
+      setError(`The JPEG is saved in Android Gallery → Pictures/GPS Camera, but the app library copy failed: ${localFailure}`);
+    } else {
+      setError(localFailure || galleryFailure || 'The photo could not be saved. Your current export remains open; retry the save.');
+    }
+    setSavingPhoto(false);
   };
 
   const deleteLocalPhoto = async (id: string) => {
@@ -821,7 +885,7 @@ export default function App() {
                     <button className="button button-primary button-wide generate-button" onClick={() => void generatePreview()} disabled={rendering}><Focus size={17} /> {rendering ? 'Rendering photo…' : exportBlob ? 'Regenerate stamped photo' : 'Generate stamped photo'}</button>
                     {exportBlob && <div className="export-actions">
                       <button className="button button-outline" onClick={() => void downloadExport()}><Download size={16} /> Save / Share JPEG</button>
-                      <button className="button button-dark" onClick={() => void persistExport()} disabled={savingPhoto || Boolean(savedPhotoId)}><Save size={16} /> {savingPhoto ? 'Saving photo…' : savedPhotoId ? 'Saved to My Photos' : 'Save to My Photos'}</button>
+                      <button className="button button-dark" onClick={() => void persistExport()} disabled={savingPhoto || (Boolean(savedPhotoId) && (!deviceGalleryAvailable || savedToDevice))}><Save size={16} /> {savingPhoto ? 'Saving photo…' : deviceGalleryAvailable ? savedPhotoId && savedToDevice ? 'Saved to Device & My Photos' : savedToDevice ? 'Retry My Photos Save' : savedPhotoId ? 'Retry Device Gallery Save' : 'Save to Device & My Photos' : savedPhotoId ? 'Saved to My Photos' : 'Save to My Photos'}</button>
                     </div>}
                     <div className="metadata-note"><Info size={14} /><span>Manually selected values are labelled. EXIF GPS and date fields are written to the new JPEG when supported; the original upload is retained unchanged. The sample-style bottom label uses a map inset when online. The stamped date/time comes only from photo capture data, EXIF or a value you enter.</span></div>
                   </div>}
@@ -832,7 +896,7 @@ export default function App() {
           )}
 
           {tab === 'photos' && <section className="library-section">
-            <div className="library-toolbar"><div><b>{savedPhotos.length} saved {savedPhotos.length === 1 ? 'photo' : 'photos'}</b><span>Stored only in this browser or app.</span></div><button className="button button-primary" onClick={() => setTabAndCloseMenu('camera')}><Camera size={16} /> New photo</button></div>
+            <div className="library-toolbar"><div><b>{savedPhotos.length} saved {savedPhotos.length === 1 ? 'photo' : 'photos'}</b><span>App library copy is stored here; Android Gallery copies go to Pictures/GPS Camera.</span></div><button className="button button-primary" onClick={() => setTabAndCloseMenu('camera')}><Camera size={16} /> New photo</button></div>
             {savedPhotos.length === 0 ? <div className="empty-state"><div><FileImage size={30} /></div><h2>No saved photos yet</h2><p>Capture or upload an image, generate its GPS Camera watermark, then save it here.</p><button className="button button-outline" onClick={() => setTabAndCloseMenu('camera')}>Open camera</button></div> : <div className="photo-grid">{savedPhotos.map((photo) => <PhotoCard key={photo.id} photo={photo} onDelete={() => void deleteLocalPhoto(photo.id)} />)}</div>}
           </section>}
 
@@ -846,7 +910,7 @@ export default function App() {
             <div className="panel settings-panel"><span className="eyebrow">PREFERENCES</span><h2>Application settings</h2>
               <div className="setting-row"><div><b>24-hour time display</b><span>Use 24-hour formatting for the photo overlay.</span></div><input type="checkbox" checked={use24h} onChange={(event) => setUse24h(event.target.checked)} /></div>
               <div className="setting-row"><div><b>Default timezone</b><span>Used to format the timestamp on the exported image.</span></div><select value={timeZone} onChange={(event) => { invalidateExport(); setTimeZone(event.target.value); }}>{TIMEZONES.map((zone) => <option key={zone}>{zone}</option>)}</select></div>
-              <div className="setting-row"><div><b>Local storage</b><span>{savedPhotos.length} photo records and {favorites.length} favourite locations.</span></div><span className="storage-badge"><ShieldCheck size={14} /> ON DEVICE</span></div>
+              <div className="setting-row"><div><b>Local storage</b><span>{savedPhotos.length} photo records and {favorites.length} favourite locations. Device exports use Pictures/GPS Camera.</span></div><span className="storage-badge"><ShieldCheck size={14} /> ON DEVICE</span></div>
             </div>
             <div className="panel settings-panel"><span className="eyebrow">PRIVACY & DATA</span><h2>Your photos stay yours</h2><p>Camera images are processed in this browser/app. The app does not upload photos to a server. Online place/address lookup uses OpenStreetMap Nominatim. Map tiles are requested from OpenStreetMap when you open the map or generate a stamped photo with the mini-map enabled; those tile requests reveal the map area being displayed. The photo itself is not uploaded.</p><div className="setting-row"><div><b>Delete all local data</b><span>Removes saved exports, stored originals and favourite locations from this device.</span></div><button className="button button-danger" onClick={() => void clearData()}><Trash2 size={15} /> Delete all</button></div></div>
             <div className="panel settings-panel"><span className="eyebrow">DEVICE CAPABILITIES</span><h2>Browser compatibility</h2><div className="capability-list"><div><span>Secure context</span><b>{window.isSecureContext ? 'Available' : 'HTTPS required'}</b></div><div><span>Camera API</span><b>{'getUserMedia' in (navigator.mediaDevices ?? {}) ? 'Available' : 'Not available'}</b></div><div><span>Geolocation</span><b>{'geolocation' in navigator ? 'Available' : 'Not available'}</b></div><div><span>Offline storage</span><b>{'indexedDB' in window ? 'Available' : 'Not available'}</b></div></div></div>

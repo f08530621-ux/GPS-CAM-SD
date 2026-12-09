@@ -38,6 +38,8 @@ jobs:
         run: npx cap add android
       - name: Sync Capacitor assets
         run: npx cap sync android
+      - name: Install native Android Gallery writer
+        run: python3 scripts/install-android-gallery.py
       - name: Add Android runtime permissions
         shell: bash
         run: |

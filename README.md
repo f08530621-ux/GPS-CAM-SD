@@ -13,6 +13,8 @@ A mobile-first GPS Camera application built with React, TypeScript, Vite, Tailwi
 - Supports front/rear switching, resolution presets, and torch/zoom when the active camera track exposes those controls.
 - Records a device capture timestamp and requests device GPS after capture. If GPS is denied or unavailable, the photograph is still captured.
 - Keeps the actual capture record separate from any later displayed/edited timestamp or location.
+- Uses a 1440p maximum camera stream, a 30 fps cap and asynchronous JPEG encoding for more responsive Android capture.
+- Newly captured photos skip unnecessary EXIF parsing; imported photos still read available EXIF values.
 
 ### 2. Camera with custom location
 
@@ -38,7 +40,8 @@ A mobile-first GPS Camera application built with React, TypeScript, Vite, Tailwi
 
 ## Local data and offline behaviour
 
-- IndexedDB stores stamped JPEGs and favourite locations. It first attempts to retain the source image; if device storage is full, it removes older duplicate source blobs and retries with the final stamped JPEG.
+- IndexedDB stores and verifies the finished stamped JPEGs and favourite locations. The app does not duplicate every source image in the photo library, reducing WebView storage use.
+- In the Android APK, the same save action also writes a JPEG to Android MediaStore under `Pictures/GPS Camera`, so it appears in device Gallery/Photos apps. Android 10+ uses scoped MediaStore insertion; Android 9 and earlier request legacy write permission.
 - Recent locations are stored in local storage.
 - Core camera capture, manual coordinate entry, crop/rotate, watermark rendering, JPEG export, local photo history and saved locations work without a backend. A previously installed PWA can load its cached application shell offline.
 - Search, reverse geocoding and live mini-map tiles are online-only. Place search and reverse geocoding use OpenStreetMap Nominatim; mini-map tiles use OpenStreetMap tiles with attribution embedded in the exported photo. When enabled, tile requests disclose the approximate map area requested to OpenStreetMap; the photograph itself is not uploaded. The mini-map is omitted when offline or when tile loading fails; map data is not fabricated or bundled.
@@ -104,10 +107,10 @@ The repository includes `.github/workflows/android-apk.yml`.
 - Every push to `main` and every pull request runs the Android build.
 - On GitHub, open **Actions → Android APK → latest successful run → Artifacts → gps-camera-sd-android-debug** and download the ZIP. It contains `app-debug.apk`.
 - The workflow also supports **Run workflow** from the Actions tab.
-- The dedicated **Publish Android release** workflow publishes a permanent GitHub Release when `.github/release-version.txt` changes on `main`. The current release target is **v1.1.1**.
+- The dedicated **Publish Android release** workflow publishes a permanent GitHub Release when `.github/release-version.txt` changes on `main`. The current release target is **v1.1.2**.
 - The release workflow uses a privately signed `app-release.apk` when all four Android signing secrets are configured. Otherwise, it publishes an installable debug-signed APK and marks it clearly as a test/sideload build.
 - For a stable signing identity and in-place upgrades, create a private Android keystore and add these GitHub repository Actions secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Do not commit the keystore or passwords to the repository. On Windows, generate the Base64 secret with `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release-key.jks"))`; on Linux/macOS use `base64 -w 0 release-key.jks`.
-- For a future release, update both `package.json`'s version and `.github/release-version.txt` (for example, `v1.1.2`) in one commit to `main`. The release workflow validates the version, builds Android and creates the GitHub Release automatically.
+- For a future release, update both `package.json`'s version and `.github/release-version.txt` (for example, `v1.1.3`) in one commit to `main`. The release workflow validates the version, builds Android and creates the GitHub Release automatically.
 
 ### Android installation
 

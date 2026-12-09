@@ -50,24 +50,25 @@ async function removeStoredOriginalCopies(db: IDBPDatabase<GpsCameraDb>) {
  * If the device quota is full, remove duplicate source blobs from existing records
  * and retry with the finished stamped JPEG only. The export is never discarded.
  */
-export async function savePhoto(record: PhotoRecord): Promise<boolean> {
+export async function savePhoto(record: PhotoRecord): Promise<void> {
   const db = await database();
-  try {
-    await db.put('photos', record);
-    return Boolean(record.originalImage);
-  } catch (error) {
-    if (!isQuotaError(error)) throw error;
-  }
-
-  await removeStoredOriginalCopies(db);
   const compact = { ...record };
   delete compact.originalImage;
   try {
     await db.put('photos', compact);
-    return false;
   } catch (error) {
-    if (isQuotaError(error)) throw new Error('DEVICE_STORAGE_FULL');
-    throw error;
+    if (!isQuotaError(error)) throw error;
+    await removeStoredOriginalCopies(db);
+    try {
+      await db.put('photos', compact);
+    } catch (retryError) {
+      if (isQuotaError(retryError)) throw new Error('DEVICE_STORAGE_FULL');
+      throw retryError;
+    }
+  }
+  const verified = await db.get('photos', record.id);
+  if (!verified || !verified.image || verified.image.size === 0) {
+    throw new Error('PHOTO_SAVE_VERIFY_FAILED');
   }
 }
 
