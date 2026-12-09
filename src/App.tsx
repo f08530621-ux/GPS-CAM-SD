@@ -95,6 +95,7 @@ export default function App() {
   const [rotation, setRotation] = useState(0);
   const [template, setTemplate] = useState<WatermarkOptions['template']>('classic');
   const [position, setPosition] = useState<'left' | 'right'>('left');
+  const [orientation, setOrientation] = useState<WatermarkOptions['orientation']>('horizontal');
   const [opacity, setOpacity] = useState(0.72);
   const [textScale, setTextScale] = useState(1);
   const [textColor, setTextColor] = useState('#ffffff');
@@ -140,9 +141,15 @@ export default function App() {
   useEffect(() => { void refreshLocalData(); }, [refreshLocalData]);
 
   useEffect(() => {
-    const cached = localStorage.getItem('gps-camera-recent-locations');
-    if (cached) {
-      try { setRecent(JSON.parse(cached) as SavedLocation[]); } catch { localStorage.removeItem('gps-camera-recent-locations'); }
+    try {
+      const cached = localStorage.getItem('gps-camera-recent-locations');
+      if (cached) {
+        const parsed: unknown = JSON.parse(cached);
+        if (Array.isArray(parsed)) setRecent(parsed as SavedLocation[]);
+        else localStorage.removeItem('gps-camera-recent-locations');
+      }
+    } catch {
+      try { localStorage.removeItem('gps-camera-recent-locations'); } catch { /* Browser storage may be disabled. */ }
     }
     const handlePrompt = (event: Event) => {
       event.preventDefault();
@@ -240,7 +247,8 @@ export default function App() {
     };
     setRecent((current) => {
       const nextList = [item, ...current.filter((entry) => entry.id !== item.id)].slice(0, 12);
-      localStorage.setItem('gps-camera-recent-locations', JSON.stringify(nextList));
+      try { localStorage.setItem('gps-camera-recent-locations', JSON.stringify(nextList)); }
+      catch { /* Keep recent locations in memory when persistent storage is unavailable. */ }
       return nextList;
     });
   };
@@ -351,6 +359,11 @@ export default function App() {
   };
 
   const retake = () => {
+    if (tab === 'upload') {
+      // Preserve the current photo if the user cancels the gallery picker.
+      fileInputRef.current?.click();
+      return;
+    }
     setSourceBlob(null);
     setSourceName('');
     setSourceUrl((previous) => { if (previous) URL.revokeObjectURL(previous); return ''; });
@@ -491,7 +504,7 @@ export default function App() {
   };
 
   const makeWatermarkOptions = (): WatermarkOptions => ({
-    template, position, opacity, textScale, color: textColor, showAddress, showCoordinates, showBrand, showMapPreview,
+    template, position, orientation, opacity, textScale, color: textColor, showAddress, showCoordinates, showBrand, showMapPreview,
     dateTime: displayDate(displayDateTime, timeZone, use24h),
     dateTimeExif: displayDateTime,
     timeZone: timeZone === 'Local device' ? currentTimezone() : timeZone,
@@ -545,14 +558,23 @@ export default function App() {
   };
 
   const deleteLocalPhoto = async (id: string) => {
-    await deletePhoto(id);
-    await refreshLocalData();
-    setNotice('Photo removed from local history.');
+    try {
+      await deletePhoto(id);
+      await refreshLocalData();
+      setNotice('Photo removed from local history.');
+    } catch {
+      setError('Could not delete this photo from local storage.');
+    }
   };
 
   const deleteSavedLocation = async (id: string) => {
-    await deleteLocation(id);
-    await refreshLocalData();
+    try {
+      await deleteLocation(id);
+      await refreshLocalData();
+      setNotice('Saved location removed from this device.');
+    } catch {
+      setError('Could not delete this saved location.');
+    }
   };
 
   const editSavedLocation = async (item: SavedLocation) => {
@@ -571,20 +593,28 @@ export default function App() {
     const address = window.prompt('Address (optional)', item.address);
     if (address === null) return;
     const updated: SavedLocation = { ...item, name: name.trim() || 'Saved location', latitude, longitude, address, updatedAt: new Date().toISOString() };
-    await saveLocation(updated);
-    await refreshLocalData();
-    setNotice('Saved location updated on this device.');
+    try {
+      await saveLocation(updated);
+      await refreshLocalData();
+      setNotice('Saved location updated on this device.');
+    } catch {
+      setError('Could not update this saved location. Check available device storage.');
+    }
   };
 
   const clearData = async () => {
     if (!window.confirm('Delete all saved photos and favourite locations on this device? This cannot be undone.')) return;
-    await clearAllLocalData();
-    localStorage.removeItem('gps-camera-recent-locations');
-    setRecent([]);
-    setLocation(emptyLocation());
-    setActualLocation(emptyLocation());
-    await refreshLocalData();
-    setNotice('All GPS Camera SD local data has been deleted.');
+    try {
+      await clearAllLocalData();
+      try { localStorage.removeItem('gps-camera-recent-locations'); } catch { /* IndexedDB cleanup has completed. */ }
+      setRecent([]);
+      setLocation(emptyLocation());
+      setActualLocation(emptyLocation());
+      await refreshLocalData();
+      setNotice('All GPS Camera local data has been deleted.');
+    } catch {
+      setError('Could not delete local data. Check app storage and try again.');
+    }
   };
 
   const previewImageUrl = showFinal && exportUrl ? exportUrl : sourceUrl;
@@ -594,7 +624,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <button className="brand" onClick={() => setTabAndCloseMenu('camera')} aria-label="GPS Camera SD home">
+        <button className="brand" onClick={() => setTabAndCloseMenu('camera')} aria-label="GPS Camera home">
           <img src="./icons/gps-cam-sd.svg" alt="" />
           <span><b>GPS CAMERA</b><small>LOCATION PHOTO STUDIO</small></span>
         </button>
@@ -738,7 +768,14 @@ export default function App() {
                       <label><span>Mini map inset (online)</span><input type="checkbox" checked={showMapPreview} onChange={(event) => { invalidateExport(); setShowMapPreview(event.target.checked); }} /></label>
                     </div>
                     <div className="position-row"><span>Position</span><div><button className={position === 'left' ? 'active' : ''} onClick={() => { invalidateExport(); setPosition('left'); }}>Bottom left</button><button className={position === 'right' ? 'active' : ''} onClick={() => { invalidateExport(); setPosition('right'); }}>Bottom right</button></div></div>
-                    <div className="quality-row"><label className="field-label">JPEG quality<select value={quality} onChange={(event) => { invalidateExport(); setQuality(Number(event.target.value)); }}><option value="0.98">Maximum</option><option value="0.92">High (recommended)</option><option value="0.82">Balanced</option><option value="0.7">Smaller file</option></select></label><label className="field-label">Text colour<select value={textColor} onChange={(event) => { invalidateExport(); setTextColor(event.target.value); }}><option value="#ffffff">White</option><option value="#e5f4ef">Soft white</option><option value="#d6f5ff">Cool white</option></select></label></div>
+                    <div className="position-row orientation-row">
+                       <span>Label layout</span>
+                       <div aria-label="Label layout">
+                         <button type="button" className={orientation === 'horizontal' ? 'active' : ''} aria-pressed={orientation === 'horizontal'} onClick={() => { invalidateExport(); setOrientation('horizontal'); }}>Horizontal / landscape</button>
+                         <button type="button" className={orientation === 'vertical' ? 'active' : ''} aria-pressed={orientation === 'vertical'} onClick={() => { invalidateExport(); setOrientation('vertical'); }}>Vertical / portrait</button>
+                       </div>
+                     </div>
+                     <div className="quality-row"><label className="field-label">JPEG quality<select value={quality} onChange={(event) => { invalidateExport(); setQuality(Number(event.target.value)); }}><option value="0.98">Maximum</option><option value="0.92">High (recommended)</option><option value="0.82">Balanced</option><option value="0.7">Smaller file</option></select></label><label className="field-label">Text colour<select value={textColor} onChange={(event) => { invalidateExport(); setTextColor(event.target.value); }}><option value="#ffffff">White</option><option value="#e5f4ef">Soft white</option><option value="#d6f5ff">Cool white</option></select></label></div>
                     <button className="button button-primary button-wide generate-button" onClick={() => void generatePreview()} disabled={rendering}><Focus size={17} /> {rendering ? 'Rendering photo…' : exportBlob ? 'Regenerate stamped photo' : 'Generate stamped photo'}</button>
                     {exportBlob && <div className="export-actions"><button className="button button-outline" onClick={downloadExport}><Download size={16} /> Download JPEG</button><button className="button button-dark" onClick={() => void persistExport()}><Save size={16} /> {savedPhotoId ? 'Saved locally' : 'Save to My Photos'}</button></div>}
                     <div className="metadata-note"><Info size={14} /><span>Manually selected values are labelled. EXIF GPS and date fields are written to the new JPEG when supported; the original upload is retained unchanged. The mini map uses OpenStreetMap tiles when online and is omitted when unavailable.</span></div>

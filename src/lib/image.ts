@@ -5,6 +5,7 @@ import type { CropRect, ExifSummary, GeoLocation } from '../types';
 export interface WatermarkOptions {
   template: 'classic' | 'minimal' | 'field';
   position: 'left' | 'right';
+  orientation: 'horizontal' | 'vertical';
   opacity: number;
   textScale: number;
   color: string;
@@ -240,11 +241,19 @@ function drawWatermark(
   const fontSize = Math.max(12, Math.round(Math.min(width, height) * 0.016 * scale));
   const pad = Math.max(9, Math.round(fontSize * 0.78));
   const margin = Math.max(12, Math.round(Math.min(width, height) * 0.028));
-  const mapWidth = mapPreview ? Math.min(width * 0.25, height * 0.15, fontSize * 12) : 0;
-  const mapHeight = mapPreview ? mapWidth * (360 / 512) : 0;
+  const horizontal = options.orientation === 'horizontal';
+  const panelWidth = Math.max(1, Math.min(width - margin * 2, width * (horizontal ? 0.9 : 0.8)));
   const gap = mapPreview ? Math.round(fontSize * 0.8) : 0;
-  const cardWidth = Math.min(width - margin * 2, width * (mapPreview ? 0.88 : 0.78));
-  const infoWidth = Math.max(fontSize * 8, cardWidth - pad * 2 - mapWidth - gap);
+  const mapWidth = mapPreview
+    ? Math.max(1, Math.min(
+        panelWidth * (horizontal ? 0.32 : 0.76),
+        horizontal ? width * 0.24 : width * 0.64,
+        horizontal ? height * 0.16 : height * 0.22,
+        fontSize * (horizontal ? 12 : 24)
+      ))
+    : 0;
+  const mapHeight = mapPreview ? mapWidth * (360 / 512) : 0;
+  const infoWidth = Math.max(40, panelWidth - pad * 2 - (horizontal && mapPreview ? mapWidth + gap : 0));
   const title = options.location.name || [options.location.city, options.location.country].filter(Boolean).join(', ') || 'Photo location';
   const address = options.showAddress ? options.location.address || [options.location.city, options.location.country].filter(Boolean).join(', ') : '';
   const coordinateLine = options.showCoordinates && options.location.latitude !== null && options.location.longitude !== null
@@ -254,6 +263,7 @@ function drawWatermark(
   const lineHeight = Math.round(fontSize * 1.22);
   const bodyFont = Math.max(10, Math.round(fontSize * 0.83));
   const statusFont = Math.max(8, Math.round(fontSize * 0.52));
+  const statusGap = Math.round(statusFont * 1.45);
   const headerHeight = Math.round(fontSize * 1.85);
 
   ctx.save();
@@ -261,9 +271,10 @@ function drawWatermark(
   const addressLines = address ? wrapText(ctx, address, infoWidth, 2) : [];
   const bodyRows = 1 + addressLines.length + (coordinateLine ? 1 : 0) + (hasTime ? 1 : 0);
   const statusRows = [options.locationLabel, options.timeLabel].filter(Boolean).length;
-  const textHeight = pad * 2 + headerHeight + bodyRows * lineHeight + statusRows * Math.round(statusFont * 1.45) + pad * 0.4;
-  const panelHeight = Math.max(mapHeight + pad * 2, textHeight);
-  const panelWidth = mapPreview ? cardWidth : Math.min(cardWidth, infoWidth + pad * 2);
+  const textHeight = pad * 2 + headerHeight + bodyRows * lineHeight + statusRows * statusGap + pad * 0.4;
+  const panelHeight = horizontal
+    ? Math.max(mapHeight + pad * 2, textHeight)
+    : textHeight + (mapPreview ? mapHeight + gap : 0);
   const x = options.position === 'right' ? width - panelWidth - margin : margin;
   const y = height - panelHeight - margin;
 
@@ -277,29 +288,27 @@ function drawWatermark(
   }
 
   if (mapPreview) {
-    const mapX = x + pad;
-    const mapY = y + (panelHeight - mapHeight) / 2;
+    const mapX = horizontal ? x + pad : x + (panelWidth - mapWidth) / 2;
+    const mapY = horizontal ? y + (panelHeight - mapHeight) / 2 : y + pad;
     ctx.save();
     roundedRect(ctx, mapX, mapY, mapWidth, mapHeight, Math.max(7, fontSize * 0.32));
     ctx.clip();
     ctx.drawImage(mapPreview, mapX, mapY, mapWidth, mapHeight);
-    const markerX = mapX + mapWidth / 2;
-    const markerY = mapY + mapHeight / 2 - fontSize * 0.26;
-    drawMapPin(ctx, markerX, markerY, fontSize * 1.28);
-    const attributionHeight = Math.max(13, fontSize * 0.82);
-    ctx.fillStyle = 'rgba(5, 12, 15, 0.78)';
+    drawMapPin(ctx, mapX + mapWidth / 2, mapY + mapHeight / 2 - fontSize * 0.26, fontSize * 1.28);
+    const attributionHeight = Math.max(13, fontSize * 0.9);
+    ctx.fillStyle = 'rgba(5, 12, 15, 0.84)';
     ctx.fillRect(mapX, mapY + mapHeight - attributionHeight, mapWidth, attributionHeight);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '500 ' + Math.max(7, fontSize * 0.42) + 'px Arial, sans-serif';
+    ctx.font = '500 ' + Math.max(6, fontSize * 0.34) + 'px Arial, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('© OpenStreetMap', mapX + 5, mapY + mapHeight - attributionHeight * 0.27, mapWidth - 10);
+    ctx.fillText(fitText(ctx, '© OpenStreetMap contributors', mapWidth - 10), mapX + 5, mapY + mapHeight - attributionHeight * 0.27, mapWidth - 10);
     ctx.restore();
   }
 
-  const infoX = x + pad + (mapPreview ? mapWidth + gap : 0);
+  const infoX = x + pad + (horizontal && mapPreview ? mapWidth + gap : 0);
   const textX = infoX;
-  const textMax = Math.max(fontSize * 7, x + panelWidth - pad - textX);
-  let cursorY = y + pad;
+  const textMax = Math.max(40, x + panelWidth - pad - textX);
+  let cursorY = y + pad + (!horizontal && mapPreview ? mapHeight + gap : 0);
 
   if (options.showBrand) {
     const logoSize = fontSize * 1.55;
@@ -307,7 +316,7 @@ function drawWatermark(
     ctx.fillStyle = '#f5fbf8';
     ctx.font = '800 ' + (fontSize * 1.12) + 'px Inter, Arial, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('GPS Camera', infoX + logoSize + fontSize * 0.42, cursorY + fontSize * 0.92, Math.max(fontSize * 5, textMax - logoSize));
+    ctx.fillText('GPS Camera', infoX + logoSize + fontSize * 0.42, cursorY + fontSize * 0.92, Math.max(fontSize, textMax - logoSize - fontSize * 0.42));
   } else {
     ctx.fillStyle = '#f5fbf8';
     ctx.font = '800 ' + (fontSize * 1.12) + 'px Inter, Arial, sans-serif';
@@ -342,14 +351,13 @@ function drawWatermark(
     ctx.fillText(fitText(ctx, options.dateTime, textMax), textX, cursorY + bodyFont * 0.78, textMax);
     cursorY += lineHeight;
   }
-
   const statuses = [options.locationLabel, options.timeLabel].filter(Boolean);
   if (statuses.length) {
     ctx.fillStyle = '#9cd9ba';
     ctx.font = '700 ' + statusFont + 'px Inter, Arial, sans-serif';
     for (const status of statuses) {
       ctx.fillText(fitText(ctx, status, textMax), textX, cursorY + statusFont, textMax);
-      cursorY += Math.round(statusFont * 1.45);
+      cursorY += statusGap;
     }
   }
   if (options.template === 'field') {

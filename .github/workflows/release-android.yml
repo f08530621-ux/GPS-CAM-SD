@@ -1,0 +1,179 @@
+name: Publish Android release
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/release-version.txt']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag, for example v1.1.0 (blank uses .github/release-version.txt)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gps-camera-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Validate release version
+        id: version
+        shell: bash
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="${VERSION_INPUT:-$(cat .github/release-version.txt)}"
+          version="$(printf '%s' "$version" | tr -d '\r\n')"
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release version: $version (expected vMAJOR.MINOR.PATCH)"
+            exit 1
+          fi
+          package_version="$(node -p "require('./package.json').version")"
+          if [[ "$package_version" != "${version#v}" ]]; then
+            echo "package.json version ($package_version) must match release tag ($version)."
+            exit 1
+          fi
+          echo "tag=$version" >> "$GITHUB_OUTPUT"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type-check and build web assets
+        run: npm run build
+      - name: Generate Android project
+        run: npx cap add android
+      - name: Sync Capacitor assets
+        run: npx cap sync android
+      - name: Add Android runtime permissions
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path('android/app/src/main/AndroidManifest.xml')
+          content = path.read_text()
+          match = re.search(r'<manifest\b[^>]*>', content)
+          if not match:
+              raise SystemExit('Could not locate the Android manifest root element.')
+          entries = [
+              '<uses-permission android:name="android.permission.INTERNET" />',
+              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+              '<uses-permission android:name="android.permission.CAMERA" />',
+              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+              '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+              '<uses-feature android:name="android.hardware.camera" android:required="false" />',
+          ]
+          for entry in entries:
+              if entry not in content:
+                  content = content.replace(match.group(0), match.group(0) + '\n    ' + entry, 1)
+          path.write_text(content)
+          PY
+      - name: Configure Android signing when private keystore secrets exist
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release-key.jks
+            cat >> android/app/build.gradle <<'GRADLE'
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("$projectDir/release-key.jks")
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          GRADLE
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Private keystore not configured; producing clearly labelled debug APK."
+          fi
+      - name: Assemble privately signed release APK
+        if: steps.signing.outputs.enabled == 'true'
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Assemble debug APK when no private signing key is configured
+        if: steps.signing.outputs.enabled != 'true'
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Prepare APK and release notes
+        shell: bash
+        env:
+          SIGNING_ENABLED: ${{ steps.signing.outputs.enabled }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-output
+          if [[ "$SIGNING_ENABLED" == "true" ]]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "release-output/GPS-Camera-$RELEASE_TAG.apk"
+            cat > release-notes.md <<EOF
+          ## GPS Camera $RELEASE_TAG
+
+          Android APK built from the type-checked web app and Capacitor Android project.
+
+          **Signing:** Privately signed with the configured Android release keystore. Keep that key secure; future updates must use the same signing identity.
+          EOF
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk "release-output/GPS-Camera-$RELEASE_TAG-debug-signed.apk"
+            cat > release-notes.md <<EOF
+          ## GPS Camera $RELEASE_TAG
+
+          Android APK built from the type-checked web app and Capacitor Android project.
+
+          **Signing:** Debug-signed for direct installation and testing. This is not a Google Play production-signed package. GitHub-hosted runners may generate a different debug key for each run, so updating may require uninstalling the previous debug build first. Configure the four Android signing secrets documented in the README to publish a stable, privately signed release APK.
+          EOF
+          fi
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gps-camera-${{ steps.version.outputs.tag }}-apk
+          path: release-output/*.apk
+          if-no-files-found: error
+          retention-days: 90
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ github.token }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: GPS Camera ${{ steps.version.outputs.tag }}
+          body_path: release-notes.md
+          files: release-output/*.apk
+          fail_on_unmatched_files: true
+          make_latest: true
