@@ -127,12 +127,8 @@ export default function App() {
   const [error, setError] = useState('');
   const [crop, setCrop] = useState<CropRect>({ x: 0, y: 0, width: 100, height: 100 });
   const [rotation, setRotation] = useState(0);
-  const [template, setTemplate] = useState<WatermarkOptions['template']>('classic');
-  const [position, setPosition] = useState<'left' | 'right'>('left');
-  const [orientation, setOrientation] = useState<WatermarkOptions['orientation']>('horizontal');
   const [opacity, setOpacity] = useState(0.72);
   const [textScale, setTextScale] = useState(1);
-  const [textColor, setTextColor] = useState('#ffffff');
   const [showAddress, setShowAddress] = useState(true);
   const [showCoordinates, setShowCoordinates] = useState(true);
   const [showBrand, setShowBrand] = useState(true);
@@ -555,7 +551,7 @@ export default function App() {
   };
 
   const makeWatermarkOptions = (): WatermarkOptions => ({
-    template, position, orientation, opacity, textScale, color: textColor, showAddress, showCoordinates, showBrand, showMapPreview,
+    opacity, textScale, showAddress, showCoordinates, showBrand, showMapPreview,
     dateTime: displayDate(displayDateTime, timeZone, use24h),
     dateTimeExif: displayDateTime,
     timeZone: timeZone === 'Local device' ? currentTimezone() : timeZone,
@@ -862,12 +858,7 @@ export default function App() {
                   </div>
 
                   {hasImage && <div className="panel watermark-panel">
-                    <div className="panel-heading-row"><div><span className="eyebrow">PHOTO OVERLAY</span><h2>Watermark design</h2></div><span className="live-preview-label">LIVE SETTINGS</span></div>
-                    <div className="template-grid">
-                      <button className={template === 'classic' ? 'active' : ''} onClick={() => { invalidateExport(); setTemplate('classic'); }}><span className="template-swatch classic-swatch"><i /><i /><i /></span><b>Classic</b><small>GPS camera</small></button>
-                      <button className={template === 'minimal' ? 'active' : ''} onClick={() => { invalidateExport(); setTemplate('minimal'); }}><span className="template-swatch minimal-swatch"><i /><i /></span><b>Minimal</b><small>Clean and subtle</small></button>
-                      <button className={template === 'field' ? 'active' : ''} onClick={() => { invalidateExport(); setTemplate('field'); }}><span className="template-swatch field-swatch"><i /><i /><i /><i /></span><b>Field note</b><small>Source-labelled</small></button>
-                    </div>
+                    <div className="panel-heading-row"><div><span className="eyebrow">PHOTO OVERLAY</span><h2>GPS Map Camera label</h2></div><span className="live-preview-label">LIVE SETTINGS</span></div>
                     <div className="watermark-controls">
                       <label><span>Panel opacity <b>{Math.round(opacity * 100)}%</b></span><input type="range" min="0.3" max="0.92" step="0.02" value={opacity} onChange={(event) => { invalidateExport(); setOpacity(Number(event.target.value)); }} /></label>
                       <label><span>Text size <b>{textScale.toFixed(1)}×</b></span><input type="range" min="0.75" max="1.5" step="0.05" value={textScale} onChange={(event) => { invalidateExport(); setTextScale(Number(event.target.value)); }} /></label>
@@ -878,15 +869,7 @@ export default function App() {
                       <label><span>GPS Camera logo</span><input type="checkbox" checked={showBrand} onChange={(event) => { invalidateExport(); setShowBrand(event.target.checked); }} /></label>
                       <label><span>Mini map inset (online)</span><input type="checkbox" checked={showMapPreview} onChange={(event) => { invalidateExport(); setShowMapPreview(event.target.checked); }} /></label>
                     </div>
-                    <div className="position-row"><span>Position</span><div><button className={position === 'left' ? 'active' : ''} onClick={() => { invalidateExport(); setPosition('left'); }}>Bottom left</button><button className={position === 'right' ? 'active' : ''} onClick={() => { invalidateExport(); setPosition('right'); }}>Bottom right</button></div></div>
-                    <div className="position-row orientation-row">
-                       <span>Label layout</span>
-                       <div aria-label="Label layout">
-                         <button type="button" className={orientation === 'horizontal' ? 'active' : ''} aria-pressed={orientation === 'horizontal'} onClick={() => { invalidateExport(); setOrientation('horizontal'); }}>Horizontal / landscape</button>
-                         <button type="button" className={orientation === 'vertical' ? 'active' : ''} aria-pressed={orientation === 'vertical'} onClick={() => { invalidateExport(); setOrientation('vertical'); }}>Vertical / portrait</button>
-                       </div>
-                     </div>
-                     <div className="quality-row"><label className="field-label">JPEG quality<select value={quality} onChange={(event) => { invalidateExport(); setQuality(Number(event.target.value)); }}><option value="0.98">Maximum</option><option value="0.92">High (recommended)</option><option value="0.82">Balanced</option><option value="0.7">Smaller file</option></select></label><label className="field-label">Text colour<select value={textColor} onChange={(event) => { invalidateExport(); setTextColor(event.target.value); }}><option value="#ffffff">White</option><option value="#e5f4ef">Soft white</option><option value="#d6f5ff">Cool white</option></select></label></div>
+                     <div className="quality-row"><label className="field-label">JPEG quality<select value={quality} onChange={(event) => { invalidateExport(); setQuality(Number(event.target.value)); }}><option value="0.98">Maximum</option><option value="0.92">High (recommended)</option><option value="0.82">Balanced</option><option value="0.7">Smaller file</option></select></label></div>
                     <button className="button button-primary button-wide generate-button" onClick={() => void generatePreview()} disabled={rendering}><Focus size={17} /> {rendering ? 'Rendering photo…' : exportBlob ? 'Regenerate stamped photo' : 'Generate stamped photo'}</button>
                     {exportBlob && <div className="export-actions">
                       <button className="button button-outline" onClick={() => void downloadExport()}><Download size={16} /> Save / Share JPEG</button>

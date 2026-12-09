@@ -3,12 +3,8 @@ import piexif from 'piexifjs';
 import type { CropRect, ExifSummary, GeoLocation } from '../types';
 
 export interface WatermarkOptions {
-  template: 'classic' | 'minimal' | 'field';
-  position: 'left' | 'right';
-  orientation: 'horizontal' | 'vertical';
   opacity: number;
   textScale: number;
-  color: string;
   showAddress: boolean;
   showCoordinates: boolean;
   showBrand: boolean;
@@ -186,31 +182,6 @@ async function createMapPreview(location: GeoLocation): Promise<HTMLCanvasElemen
   const sourceY = Math.max(0, Math.min(256, 256 + fractionY * 256 - preview.height / 2));
   previewContext.drawImage(mosaic, sourceX, sourceY, preview.width, preview.height, 0, 0, preview.width, preview.height);
   return preview;
-}
-
-function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let current = '';
-  for (const word of words) {
-    const candidate = current ? current + ' ' + word : word;
-    if (ctx.measureText(candidate).width <= maxWidth || !current) {
-      current = candidate;
-    } else {
-      lines.push(current);
-      current = word;
-      if (lines.length === maxLines - 1) break;
-    }
-  }
-  if (current && lines.length < maxLines) lines.push(current);
-  const normalizedText = text.trim().replace(/\s+/g, ' ');
-  const consumed = lines.join(' ').replace(/\s+/g, ' ').length;
-  if (consumed < normalizedText.length && lines.length) {
-    let last = lines[lines.length - 1];
-    while (last.length > 2 && ctx.measureText(last + '…').width > maxWidth) last = last.slice(0, -1);
-    lines[lines.length - 1] = last + '…';
-  }
-  return lines;
 }
 
 function fitText(ctx: CanvasRenderingContext2D, value: string, maxWidth: number): string {
