@@ -60,6 +60,7 @@ export async function reverseGeocode(latitude: number, longitude: number): Promi
     name: data.name || a.amenity || a.building || a.tourism || city || 'Selected location',
     address: data.display_name || '',
     city,
+    state: a.state || a.region || '',
     country: a.country || ''
   };
 }
@@ -77,6 +78,7 @@ export async function searchPlaces(query: string): Promise<SavedLocation[]> {
       name: item.name || a.amenity || a.building || a.tourism || a.city || a.town || 'Place result',
       address: item.display_name,
       city: a.city || a.town || a.village || a.county || '',
+      state: a.state || a.region || '',
       country: a.country || '',
       latitude: Number(item.lat),
       longitude: Number(item.lon),

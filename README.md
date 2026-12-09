@@ -34,7 +34,7 @@ A mobile-first GPS Camera application built with React, TypeScript, Vite, Tailwi
 
 - Crop by percentage edges, rotate in 90-degree steps, choose one of three overlays, switch between horizontal/landscape and vertical/portrait, set bottom-left/right positioning, opacity, text scale, text colour, displayed address/coordinates, GPS Camera logo visibility, mini-map inset and JPEG quality.
 - Generates a new JPEG through Canvas; the original input is never overwritten.
-- Uses a sample-style bottom strip: square map and red pin on the left; place name, address, coordinates and the actual photo date/time on the right. No 'current time', 'device capture time' or GPS-source status phrases are printed over the photograph.
+- Uses the supplied GPS Map Camera sample layout: a full-width translucent bottom band, large left map inset and red pin, place title with India flag when applicable, address, decimal latitude/longitude, weekday/date/time/timezone and a compact top-right GPS Map Camera signature. Map tiles remain OpenStreetMap with visible attribution; the app does not fabricate Google Maps branding.
 - Writes GPS latitude/longitude, reference directions and date/time EXIF fields when the browser library can encode them. For JPEG uploads it attempts to carry forward compatible source EXIF fields, removes stale image dimensions/orientation after rendering, and explicitly replaces GPS values when the selected location is manual.
 - Manual values remain identified in the editing interface and metadata. The exported label stays uncluttered and does not print source-status banners.
 
@@ -107,10 +107,10 @@ The repository includes `.github/workflows/android-apk.yml`.
 - Every push to `main` and every pull request runs the Android build.
 - On GitHub, open **Actions → Android APK → latest successful run → Artifacts → gps-camera-sd-android-debug** and download the ZIP. It contains `app-debug.apk`.
 - The workflow also supports **Run workflow** from the Actions tab.
-- The dedicated **Publish Android release** workflow publishes a permanent GitHub Release when `.github/release-version.txt` changes on `main`. The current release target is **v1.1.2**.
+- The dedicated **Publish Android release** workflow publishes a permanent GitHub Release when `.github/release-version.txt` changes on `main`. The current release target is **v1.1.3**.
 - The release workflow uses a privately signed `app-release.apk` when all four Android signing secrets are configured. Otherwise, it publishes an installable debug-signed APK and marks it clearly as a test/sideload build.
 - For a stable signing identity and in-place upgrades, create a private Android keystore and add these GitHub repository Actions secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Do not commit the keystore or passwords to the repository. On Windows, generate the Base64 secret with `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release-key.jks"))`; on Linux/macOS use `base64 -w 0 release-key.jks`.
-- For a future release, update both `package.json`'s version and `.github/release-version.txt` (for example, `v1.1.3`) in one commit to `main`. The release workflow validates the version, builds Android and creates the GitHub Release automatically.
+- For a future release, update both `package.json`'s version and `.github/release-version.txt` (for example, `v1.1.4`) in one commit to `main`. The release workflow validates the version, builds Android and creates the GitHub Release automatically.
 
 ### Android installation
 

@@ -8,6 +8,7 @@ export interface GeoLocation {
   name: string;
   address: string;
   city: string;
+  state?: string;
   country: string;
   source: LocationSource;
   updatedAt?: string;
@@ -18,6 +19,7 @@ export interface SavedLocation {
   name: string;
   address: string;
   city: string;
+  state?: string;
   country: string;
   latitude: number;
   longitude: number;

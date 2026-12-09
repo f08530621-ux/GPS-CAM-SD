@@ -63,17 +63,22 @@ function displayDate(value: string, timezone: string, use24h: boolean) {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  const timeZone = timezone === 'Local device' ? undefined : timezone;
+  const timeZone = timezone === 'Local device' ? currentTimezone() : timezone;
   try {
-    const datePart = new Intl.DateTimeFormat('en-GB', {
-      day: '2-digit', month: '2-digit', year: '2-digit', timeZone
-    }).format(date);
-    const timePart = new Intl.DateTimeFormat('en-GB', {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric',
       hour: '2-digit', minute: '2-digit', hour12: !use24h, timeZone
-    }).format(date);
-    return datePart + '  ' + timePart;
+    }).formatToParts(date);
+    const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? '';
+    const dateText = part('weekday') + ', ' + part('day') + '/' + part('month') + '/' + part('year');
+    const timeText = part('hour') + ':' + part('minute') + (use24h ? '' : ' ' + part('dayPeriod').toUpperCase());
+    const zoneName = new Intl.DateTimeFormat('en-US', {
+      timeZone, timeZoneName: 'longOffset'
+    }).formatToParts(date).find((entry) => entry.type === 'timeZoneName')?.value ?? 'GMT';
+    const zoneText = zoneName === 'GMT' ? 'GMT +00:00' : 'GMT ' + zoneName.replace(/^GMT/, '');
+    return dateText + ' ' + timeText + ' ' + zoneText;
   } catch {
-    return date.toLocaleString();
+    return date.toLocaleString('en-GB') + ' GMT';
   }
 }
 
@@ -276,7 +281,7 @@ export default function App() {
     if (next.latitude === null || next.longitude === null) return;
     const item: SavedLocation = {
       id: `recent-${next.latitude.toFixed(5)}-${next.longitude.toFixed(5)}`,
-      name: next.name || 'Selected location', address: next.address, city: next.city, country: next.country,
+      name: next.name || 'Selected location', address: next.address, city: next.city, state: next.state, country: next.country,
       latitude: next.latitude, longitude: next.longitude, updatedAt: new Date().toISOString()
     };
     setRecent((current) => {
@@ -511,7 +516,7 @@ export default function App() {
   const selectPlace = (place: SavedLocation) => {
     applyLocation({
       latitude: place.latitude, longitude: place.longitude, name: place.name, address: place.address,
-      city: place.city, country: place.country, source: 'manual', updatedAt: new Date().toISOString()
+      city: place.city, state: place.state, country: place.country, source: 'manual', updatedAt: new Date().toISOString()
     });
     setPlaceResults([]);
     setPlaceQuery(place.name);
@@ -521,7 +526,7 @@ export default function App() {
     if (location.latitude === null || location.longitude === null) { setError('Choose a location before saving it.'); return; }
     const item: SavedLocation = {
       id: crypto.randomUUID(), name: location.name || 'Saved location', address: location.address,
-      city: location.city, country: location.country, latitude: location.latitude, longitude: location.longitude,
+      city: location.city, state: location.state, country: location.country, latitude: location.latitude, longitude: location.longitude,
       updatedAt: new Date().toISOString()
     };
     try {
@@ -532,7 +537,7 @@ export default function App() {
   };
 
   const applySavedLocation = (item: SavedLocation) => {
-    applyLocation({ latitude: item.latitude, longitude: item.longitude, name: item.name, address: item.address, city: item.city, country: item.country, source: 'manual' });
+    applyLocation({ latitude: item.latitude, longitude: item.longitude, name: item.name, address: item.address, city: item.city, state: item.state, country: item.country, source: 'manual' });
   };
 
   const handleMapPick = async (latitude: number, longitude: number) => {
