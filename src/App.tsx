@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   Aperture, ArrowLeftRight, Camera, Check, ChevronDown, Clock3,
-  Copy, Crosshair, Download, FileImage, Focus, ImagePlus, Info, LocateFixed,
+  Copy, Crosshair, Download, FileImage, Focus, ImagePlus, Info, LocateFixed, Pencil,
   MapPin, MapPinned, Menu, Minus, Plus, RotateCcw, RotateCw, Save, Search,
   Settings2, ShieldCheck, Smartphone, Trash2, Upload, X
 } from 'lucide-react';
@@ -71,6 +71,7 @@ export default function App() {
   const [sourceUrl, setSourceUrl] = useState('');
   const [captureTime, setCaptureTime] = useState<string | null>(null);
   const [timeSource, setTimeSource] = useState<'device' | 'photo-exif' | 'manual' | 'unknown'>('unknown');
+  const [captureTimeSource, setCaptureTimeSource] = useState<'device' | 'photo-exif' | 'unknown'>('unknown');
   const [displayDateTime, setDisplayDateTime] = useState('');
   const [timeEdited, setTimeEdited] = useState(false);
   const [timeZone, setTimeZone] = useState('Local device');
@@ -282,11 +283,13 @@ export default function App() {
         const parsed = dateInputFromExif(metadata.dateTimeOriginal);
         setDisplayDateTime(parsed);
         setTimeSource(parsed ? 'photo-exif' : 'unknown');
+        setCaptureTimeSource(parsed ? 'photo-exif' : 'unknown');
         setCaptureTime(parsed ? new Date(parsed).toISOString() : null);
       } else {
         setDisplayDateTime('');
         setCaptureTime(null);
         setTimeSource('unknown');
+        setCaptureTimeSource('unknown');
       }
       setTimeEdited(false);
     }
@@ -317,6 +320,7 @@ export default function App() {
     const captureIso = now.toISOString();
     setCaptureTime(captureIso);
     setTimeSource('device');
+    setCaptureTimeSource('device');
     setDisplayDateTime(toLocalInputValue(now));
     setTimeEdited(false);
     setActualLocation(emptyLocation());
@@ -527,7 +531,7 @@ export default function App() {
       id: crypto.randomUUID(), createdAt: new Date().toISOString(),
       title: `${sourceName.replace(/\.[^.]+$/, '') || 'GPS Camera photo'}`,
       image: exportBlob, originalImage: sourceBlob, mimeType: exportBlob.type,
-      captureMode: mode, captureTime, timeSource: timeEdited ? 'manual' : timeSource,
+      captureMode: mode, captureTime, timeSource: timeEdited ? 'manual' : timeSource, captureTimeSource,
       location: { ...location }, originalLocation: { ...actualLocation },
       exportHasEditedExif: exportExif
     };
@@ -548,6 +552,27 @@ export default function App() {
   const deleteSavedLocation = async (id: string) => {
     await deleteLocation(id);
     await refreshLocalData();
+  };
+
+  const editSavedLocation = async (item: SavedLocation) => {
+    const name = window.prompt('Location name', item.name);
+    if (name === null) return;
+    const latitudeText = window.prompt('Latitude (−90 to 90)', String(item.latitude));
+    if (latitudeText === null) return;
+    const longitudeText = window.prompt('Longitude (−180 to 180)', String(item.longitude));
+    if (longitudeText === null) return;
+    const latitude = Number(latitudeText);
+    const longitude = Number(longitudeText);
+    if (!coordinatesAreValid(latitude, longitude)) {
+      setError('Saved location was not changed: latitude or longitude is invalid.');
+      return;
+    }
+    const address = window.prompt('Address (optional)', item.address);
+    if (address === null) return;
+    const updated: SavedLocation = { ...item, name: name.trim() || 'Saved location', latitude, longitude, address, updatedAt: new Date().toISOString() };
+    await saveLocation(updated);
+    await refreshLocalData();
+    setNotice('Saved location updated on this device.');
   };
 
   const clearData = async () => {
@@ -729,7 +754,7 @@ export default function App() {
 
           {tab === 'locations' && <section className="library-section">
             <div className="library-toolbar"><div><b>{favorites.length} favourite locations</b><span>Saved locally for quick reuse.</span></div><button className="button button-primary" onClick={() => setTabAndCloseMenu('custom')}><MapPin size={16} /> Add location</button></div>
-            {favorites.length === 0 ? <div className="empty-state"><div><MapPinned size={30} /></div><h2>No saved locations</h2><p>Use device GPS, enter coordinates or search a place, then save it from the editor.</p><button className="button button-outline" onClick={() => setTabAndCloseMenu('custom')}>Choose a location</button></div> : <div className="location-list">{favorites.map((item) => <div className="saved-location" key={item.id}><div className="saved-location-icon"><MapPin size={18} /></div><div><b>{item.name}</b><span>{item.address || formatCoordinates(item.latitude, item.longitude)}</span><small>{item.latitude.toFixed(6)}, {item.longitude.toFixed(6)}</small></div><button className="button button-outline" onClick={() => { applySavedLocation(item); setTab('custom'); }}>Use</button><button className="icon-button danger" onClick={() => void deleteSavedLocation(item.id)} aria-label="Delete saved location"><Trash2 size={16} /></button></div>)}</div>}
+            {favorites.length === 0 ? <div className="empty-state"><div><MapPinned size={30} /></div><h2>No saved locations</h2><p>Use device GPS, enter coordinates or search a place, then save it from the editor.</p><button className="button button-outline" onClick={() => setTabAndCloseMenu('custom')}>Choose a location</button></div> : <div className="location-list">{favorites.map((item) => <div className="saved-location" key={item.id}><div className="saved-location-icon"><MapPin size={18} /></div><div><b>{item.name}</b><span>{item.address || formatCoordinates(item.latitude, item.longitude)}</span><small>{item.latitude.toFixed(6)}, {item.longitude.toFixed(6)}</small></div><button className="button button-outline" onClick={() => { applySavedLocation(item); setTab('custom'); }}>Use</button><button className="icon-button" onClick={() => void editSavedLocation(item)} aria-label="Edit saved location"><Pencil size={15} /></button><button className="icon-button danger" onClick={() => void deleteSavedLocation(item.id)} aria-label="Delete saved location"><Trash2 size={16} /></button></div>)}</div>}
             {recent.length > 0 && <><div className="section-subheading"><span className="eyebrow">RECENT LOCATIONS</span><h2>Recently used</h2></div><div className="location-list">{recent.slice(0, 8).map((item) => <div className="saved-location" key={item.id}><div className="saved-location-icon muted"><Clock3 size={17} /></div><div><b>{item.name}</b><span>{item.address || formatCoordinates(item.latitude, item.longitude)}</span><small>{item.latitude.toFixed(6)}, {item.longitude.toFixed(6)}</small></div><button className="button button-outline" onClick={() => { applySavedLocation(item); setTab('custom'); }}>Use</button></div>)}</div></>}
           </section>}
 
@@ -761,7 +786,7 @@ function PhotoCard({ photo, onDelete }: { photo: PhotoRecord; onDelete: () => vo
   return <article className="photo-card">
     <button className="photo-thumb" onClick={() => setExpanded((value) => !value)} aria-label="Toggle photo details">{url && <img src={url} alt={photo.title} />}<span className="photo-open"><Focus size={16} /></span></button>
     <div className="photo-card-info"><b title={photo.title}>{photo.title}</b><span>{new Date(photo.createdAt).toLocaleString()}</span><small>{sourceLabel(photo.location.source)} · {photo.mimeType.replace('image/', '').toUpperCase()}</small></div>
-    {expanded && <div className="photo-expanded"><p>Displayed location: {photo.location.address || formatCoordinates(photo.location.latitude, photo.location.longitude)}</p><span>{photo.location.source === 'manual' ? 'Displayed location manually set' : sourceLabel(photo.location.source)}</span><p>Original capture GPS: {photo.originalLocation.latitude !== null ? formatCoordinates(photo.originalLocation.latitude, photo.originalLocation.longitude) : 'Not available'}</p><span>{photo.timeSource === 'manual' ? 'Displayed time manually set' : photo.timeSource === 'device' ? 'Device capture time' : photo.timeSource === 'photo-exif' ? 'Original photo EXIF time' : 'Time not verified'}</span><a href={url} download={`${photo.title}-gps.jpg`}>Download again</a></div>}
+    {expanded && <div className="photo-expanded"><p>Displayed location: {photo.location.address || formatCoordinates(photo.location.latitude, photo.location.longitude)}</p><span>{photo.location.source === 'manual' ? 'Displayed location manually set' : sourceLabel(photo.location.source)}</span><p>Original capture GPS: {photo.originalLocation.latitude !== null ? formatCoordinates(photo.originalLocation.latitude, photo.originalLocation.longitude) : 'Not available'}</p><p>Actual capture time: {photo.captureTime ? new Date(photo.captureTime).toLocaleString() : 'Not available'}</p><span>Actual time source: {photo.captureTimeSource === 'device' ? 'Device capture time' : photo.captureTimeSource === 'photo-exif' ? 'Original photo EXIF time' : 'Not verified'}</span><span>Displayed time: {photo.timeSource === 'manual' ? 'Manually adjusted' : photo.timeSource === 'device' ? 'Device time' : photo.timeSource === 'photo-exif' ? 'Original photo EXIF' : 'Not verified'}</span><a href={url} download={`${photo.title}-gps.jpg`}>Download again</a></div>}
     <button className="icon-button danger photo-delete" onClick={onDelete} aria-label="Delete photo"><Trash2 size={15} /></button>
   </article>;
 }
