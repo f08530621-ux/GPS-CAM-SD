@@ -41,7 +41,7 @@ A mobile-first GPS Camera application built with React, TypeScript, Vite, Tailwi
 - IndexedDB stores exported images, their source image Blob and saved favourite locations.
 - Recent locations are stored in local storage.
 - Core camera capture, manual coordinate entry, crop/rotate, watermark rendering, JPEG export, local photo history and saved locations work without a backend. A previously installed PWA can load its cached application shell offline.
-- Search, reverse geocoding and live mini-map tiles are online-only. Place search and reverse geocoding use OpenStreetMap Nominatim; mini-map tiles use OpenStreetMap tiles with attribution embedded in the exported photo. The mini-map is omitted when offline or when tile loading fails; map data is not fabricated or bundled.
+- Search, reverse geocoding and live mini-map tiles are online-only. Place search and reverse geocoding use OpenStreetMap Nominatim; mini-map tiles use OpenStreetMap tiles with attribution embedded in the exported photo. When enabled, tile requests disclose the approximate map area requested to OpenStreetMap; the photograph itself is not uploaded. The mini-map is omitted when offline or when tile loading fails; map data is not fabricated or bundled.
 - No analytics, accounts, cloud upload or app backend are included.
 
 ## Technology
