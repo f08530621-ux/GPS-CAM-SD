@@ -38,11 +38,15 @@ function displayDate(value: string, timezone: string, use24h: boolean) {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
+  const timeZone = timezone === 'Local device' ? undefined : timezone;
   try {
-    return new Intl.DateTimeFormat('en-IN', {
-      dateStyle: 'medium', timeStyle: 'short', timeZone: timezone === 'Local device' ? undefined : timezone,
-      hour12: !use24h
+    const datePart = new Intl.DateTimeFormat('en-GB', {
+      day: '2-digit', month: '2-digit', year: '2-digit', timeZone
     }).format(date);
+    const timePart = new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit', minute: '2-digit', hour12: !use24h, timeZone
+    }).format(date);
+    return datePart + '  ' + timePart;
   } catch {
     return date.toLocaleString();
   }
@@ -108,6 +112,7 @@ export default function App() {
   const [exportUrl, setExportUrl] = useState('');
   const [exportExif, setExportExif] = useState(false);
   const [rendering, setRendering] = useState(false);
+  const [savingPhoto, setSavingPhoto] = useState(false);
   const [showFinal, setShowFinal] = useState(false);
   const [savedPhotoId, setSavedPhotoId] = useState('');
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -284,6 +289,15 @@ export default function App() {
         setActualLocation(fromFile);
         setLatitudeInput(String(metadata.latitude));
         setLongitudeInput(String(metadata.longitude));
+        void reverseGeocode(metadata.latitude, metadata.longitude).then((address) => {
+          setLocation((current) => current.source === 'photo-exif'
+            && current.latitude === metadata.latitude && current.longitude === metadata.longitude
+            ? { ...fromFile, ...address, source: 'photo-exif' }
+            : current);
+          setActualLocation((current) => current.latitude === metadata.latitude && current.longitude === metadata.longitude
+            ? { ...fromFile, ...address, source: 'photo-exif' }
+            : current);
+        }).catch(() => { /* Keep original EXIF coordinates if reverse geocoding is offline. */ });
       } else {
         setLocation(emptyLocation());
         setActualLocation(emptyLocation());
@@ -508,8 +522,6 @@ export default function App() {
     dateTime: displayDate(displayDateTime, timeZone, use24h),
     dateTimeExif: displayDateTime,
     timeZone: timeZone === 'Local device' ? currentTimezone() : timeZone,
-    timeLabel: timeEdited ? 'TIME MANUALLY ADJUSTED' : timeSource === 'device' ? 'DEVICE CAPTURE TIME' : timeSource === 'photo-exif' ? 'SOURCE PHOTO EXIF TIME' : 'TIME NOT VERIFIED',
-    locationLabel: location.source === 'manual' ? 'LOCATION MANUALLY ADJUSTED' : location.source === 'photo-exif' ? 'LOCATION FROM ORIGINAL PHOTO EXIF' : location.source === 'device-gps' ? 'DEVICE GPS AT CAPTURE' : location.source === 'current-gps' ? 'CURRENT DEVICE GPS FIX' : 'LOCATION NOT VERIFIED',
     location, quality
   });
 
@@ -529,32 +541,62 @@ export default function App() {
     } finally { setRendering(false); }
   };
 
-  const downloadExport = () => {
-    if (!exportBlob || !exportUrl) return;
+  const downloadExport = async () => {
+    if (!exportBlob) return;
+    const safeBaseName = (sourceName.replace(/\.[^.]+$/, '') || 'gps-camera-photo').replace(/[^a-z0-9._-]+/gi, '_');
+    const fileName = safeBaseName + '-gps.jpg';
+    const file = new File([exportBlob], fileName, { type: 'image/jpeg', lastModified: Date.now() });
+
+    if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ title: 'GPS Camera photo', files: [file] });
+        setNotice('Photo shared. Choose Save to device or your preferred destination in the share sheet.');
+        return;
+      } catch (shareFailure) {
+        if (shareFailure instanceof DOMException && shareFailure.name === 'AbortError') return;
+        // Fall back to a browser download when the system share sheet is unavailable.
+      }
+    }
+
+    const url = URL.createObjectURL(exportBlob);
     const anchor = document.createElement('a');
-    anchor.href = exportUrl;
-    anchor.download = `${(sourceName.replace(/\.[^.]+$/, '') || 'gps-camera-photo').replace(/[^a-z0-9._-]+/gi, '_')}-gps.jpg`; 
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.rel = 'noopener';
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    setNotice('JPEG export started. Check your Downloads folder.');
   };
 
   const persistExport = async () => {
-    if (!sourceBlob || !exportBlob) return;
+    if (!sourceBlob || !exportBlob || savingPhoto || savedPhotoId) return;
+    setSavingPhoto(true);
+    setError('');
     const record: PhotoRecord = {
       id: crypto.randomUUID(), createdAt: new Date().toISOString(),
-      title: `${sourceName.replace(/\.[^.]+$/, '') || 'GPS Camera photo'}`,
+      title: sourceName.replace(/\.[^.]+$/, '') || 'GPS Camera photo',
       image: exportBlob, originalImage: sourceBlob, mimeType: exportBlob.type,
       captureMode: mode, captureTime, timeSource: timeEdited ? 'manual' : timeSource, captureTimeSource,
       location: { ...location }, originalLocation: { ...actualLocation },
       exportHasEditedExif: exportExif
     };
     try {
-      await savePhoto(record);
+      const originalWasStored = await savePhoto(record);
       setSavedPhotoId(record.id);
       await refreshLocalData();
-      setNotice('Export and original photo saved locally on this device.');
-    } catch { setError('Local storage is full or unavailable. Download the JPEG to keep it safely.'); }
+      setNotice(originalWasStored
+        ? 'Stamped JPEG saved in My Photos. The original is retained in this session.'
+        : 'Stamped JPEG saved in My Photos. Device storage was tight, so duplicate saved originals were removed to make room.');
+    } catch (saveFailure) {
+      const message = saveFailure instanceof Error ? saveFailure.message : '';
+      setError(message === 'DEVICE_STORAGE_FULL'
+        ? 'Device storage is full. Delete older photos or export the JPEG to your device instead.'
+        : 'Could not save this photo to My Photos. Your original remains open; use Save / Share JPEG to export it.');
+    } finally {
+      setSavingPhoto(false);
+    }
   };
 
   const deleteLocalPhoto = async (id: string) => {
@@ -649,7 +691,7 @@ export default function App() {
           </nav>
           <div className="sidebar-bottom">
             <div className="privacy-card"><ShieldCheck size={19} /><div><b>Private by design</b><span>Photos stay on this device.</span></div></div>
-            <div className="version-note">GPS CAMERA <span>v1.0.0</span></div>
+            <div className="version-note">GPS CAMERA <span>v1.1.1</span></div>
           </div>
         </aside>
 
@@ -777,8 +819,11 @@ export default function App() {
                      </div>
                      <div className="quality-row"><label className="field-label">JPEG quality<select value={quality} onChange={(event) => { invalidateExport(); setQuality(Number(event.target.value)); }}><option value="0.98">Maximum</option><option value="0.92">High (recommended)</option><option value="0.82">Balanced</option><option value="0.7">Smaller file</option></select></label><label className="field-label">Text colour<select value={textColor} onChange={(event) => { invalidateExport(); setTextColor(event.target.value); }}><option value="#ffffff">White</option><option value="#e5f4ef">Soft white</option><option value="#d6f5ff">Cool white</option></select></label></div>
                     <button className="button button-primary button-wide generate-button" onClick={() => void generatePreview()} disabled={rendering}><Focus size={17} /> {rendering ? 'Rendering photo…' : exportBlob ? 'Regenerate stamped photo' : 'Generate stamped photo'}</button>
-                    {exportBlob && <div className="export-actions"><button className="button button-outline" onClick={downloadExport}><Download size={16} /> Download JPEG</button><button className="button button-dark" onClick={() => void persistExport()}><Save size={16} /> {savedPhotoId ? 'Saved locally' : 'Save to My Photos'}</button></div>}
-                    <div className="metadata-note"><Info size={14} /><span>Manually selected values are labelled. EXIF GPS and date fields are written to the new JPEG when supported; the original upload is retained unchanged. The mini map uses OpenStreetMap tiles when online and is omitted when unavailable.</span></div>
+                    {exportBlob && <div className="export-actions">
+                      <button className="button button-outline" onClick={() => void downloadExport()}><Download size={16} /> Save / Share JPEG</button>
+                      <button className="button button-dark" onClick={() => void persistExport()} disabled={savingPhoto || Boolean(savedPhotoId)}><Save size={16} /> {savingPhoto ? 'Saving photo…' : savedPhotoId ? 'Saved to My Photos' : 'Save to My Photos'}</button>
+                    </div>}
+                    <div className="metadata-note"><Info size={14} /><span>Manually selected values are labelled. EXIF GPS and date fields are written to the new JPEG when supported; the original upload is retained unchanged. The sample-style bottom label uses a map inset when online. The stamped date/time comes only from photo capture data, EXIF or a value you enter.</span></div>
                   </div>}
                 </section>
               </div>

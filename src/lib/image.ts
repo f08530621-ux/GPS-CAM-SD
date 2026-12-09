@@ -16,8 +16,6 @@ export interface WatermarkOptions {
   dateTime: string;
   dateTimeExif: string;
   timeZone: string;
-  timeLabel: string;
-  locationLabel: string;
   location: GeoLocation;
   quality: number;
 }
@@ -164,11 +162,11 @@ async function createMapPreview(location: GeoLocation): Promise<HTMLCanvasElemen
 
   const preview = document.createElement('canvas');
   preview.width = 512;
-  preview.height = 360;
+  preview.height = 512;
   const previewContext = preview.getContext('2d');
   if (!previewContext) return null;
   const sourceX = Math.max(0, Math.min(256, 256 + fractionX * 256 - preview.width / 2));
-  const sourceY = Math.max(0, Math.min(408, 256 + fractionY * 256 - preview.height / 2));
+  const sourceY = Math.max(0, Math.min(256, 256 + fractionY * 256 - preview.height / 2));
   previewContext.drawImage(mosaic, sourceX, sourceY, preview.width, preview.height, 0, 0, preview.width, preview.height);
   return preview;
 }
@@ -237,133 +235,129 @@ function drawWatermark(
   options: WatermarkOptions,
   mapPreview: HTMLCanvasElement | null
 ) {
-  const scale = Math.max(0.72, Math.min(1.5, options.textScale));
-  const fontSize = Math.max(12, Math.round(Math.min(width, height) * 0.016 * scale));
-  const pad = Math.max(9, Math.round(fontSize * 0.78));
-  const margin = Math.max(12, Math.round(Math.min(width, height) * 0.028));
+  const scale = Math.max(0.8, Math.min(1.45, options.textScale));
+  const shortSide = Math.min(width, height);
+  const fontSize = Math.max(13, Math.round(shortSide * 0.017 * scale));
+  const pad = Math.max(12, Math.round(fontSize * 0.78));
+  const margin = Math.max(12, Math.round(shortSide * 0.026));
   const horizontal = options.orientation === 'horizontal';
-  const panelWidth = Math.max(1, Math.min(width - margin * 2, width * (horizontal ? 0.9 : 0.8)));
-  const gap = mapPreview ? Math.round(fontSize * 0.8) : 0;
-  const mapWidth = mapPreview
+  const panelWidth = Math.max(1, Math.min(width - margin * 2, width * (horizontal ? 0.94 : 0.84)));
+  const gap = mapPreview ? Math.round(fontSize * 0.78) : 0;
+  const mapSize = mapPreview
     ? Math.max(1, Math.min(
-        panelWidth * (horizontal ? 0.32 : 0.76),
-        horizontal ? width * 0.24 : width * 0.64,
-        horizontal ? height * 0.16 : height * 0.22,
-        fontSize * (horizontal ? 12 : 24)
+        panelWidth * (horizontal ? 0.235 : 0.68),
+        shortSide * (horizontal ? 0.22 : 0.25)
       ))
     : 0;
-  const mapHeight = mapPreview ? mapWidth * (360 / 512) : 0;
-  const infoWidth = Math.max(40, panelWidth - pad * 2 - (horizontal && mapPreview ? mapWidth + gap : 0));
-  const title = options.location.name || [options.location.city, options.location.country].filter(Boolean).join(', ') || 'Photo location';
-  const address = options.showAddress ? options.location.address || [options.location.city, options.location.country].filter(Boolean).join(', ') : '';
+  const infoWidth = Math.max(40, panelWidth - pad * 2 - (horizontal && mapPreview ? mapSize + gap : 0));
+  const title = options.location.name && options.location.name !== 'Original photo GPS'
+    ? options.location.name
+    : [options.location.city, options.location.country].filter(Boolean).join(', ') || 'Photo location';
+  const address = options.showAddress
+    ? options.location.address || [options.location.city, options.location.country].filter(Boolean).join(', ')
+    : '';
   const coordinateLine = options.showCoordinates && options.location.latitude !== null && options.location.longitude !== null
     ? formatCoordinatePair(options.location)
     : '';
   const hasTime = Boolean(options.dateTime);
-  const lineHeight = Math.round(fontSize * 1.22);
-  const bodyFont = Math.max(10, Math.round(fontSize * 0.83));
-  const statusFont = Math.max(8, Math.round(fontSize * 0.52));
-  const statusGap = Math.round(statusFont * 1.45);
-  const headerHeight = Math.round(fontSize * 1.85);
+  const titleFont = Math.max(12, Math.round(fontSize * 1.04));
+  const bodyFont = Math.max(10, Math.round(fontSize * 0.82));
+  const coordinateFont = Math.max(9, Math.round(fontSize * 0.73));
+  const timeFont = Math.max(10, Math.round(fontSize * 0.82));
+  const titleHeight = Math.round(titleFont * 1.35);
 
   ctx.save();
   ctx.font = '500 ' + bodyFont + 'px Inter, Arial, sans-serif';
   const addressLines = address ? wrapText(ctx, address, infoWidth, 2) : [];
-  const bodyRows = 1 + addressLines.length + (coordinateLine ? 1 : 0) + (hasTime ? 1 : 0);
-  const statusRows = [options.locationLabel, options.timeLabel].filter(Boolean).length;
-  const textHeight = pad * 2 + headerHeight + bodyRows * lineHeight + statusRows * statusGap + pad * 0.4;
-  const panelHeight = horizontal
-    ? Math.max(mapHeight + pad * 2, textHeight)
-    : textHeight + (mapPreview ? mapHeight + gap : 0);
+  const detailsHeight = titleHeight
+    + addressLines.length * Math.round(bodyFont * 1.34)
+    + (coordinateLine ? Math.round(coordinateFont * 1.48) : 0)
+    + (hasTime ? Math.round(timeFont * 1.5) : 0);
+  const panelHeight = pad * 2 + (horizontal
+    ? Math.max(mapSize, detailsHeight)
+    : mapSize + (mapPreview ? gap : 0) + detailsHeight);
   const x = options.position === 'right' ? width - panelWidth - margin : margin;
   const y = height - panelHeight - margin;
 
-  roundedRect(ctx, x, y, panelWidth, panelHeight, Math.max(9, fontSize * 0.42));
-  ctx.fillStyle = 'rgba(5, 11, 14, ' + Math.max(0.3, Math.min(0.94, options.opacity)) + ')';
+  // Broad translucent bar, aligned to the lower edge of the photograph.
+  roundedRect(ctx, x, y, panelWidth, panelHeight, Math.max(10, fontSize * 0.38));
+  ctx.fillStyle = 'rgba(5, 9, 12, ' + Math.max(0.42, Math.min(0.94, options.opacity)) + ')';
   ctx.fill();
   if (options.template !== 'minimal') {
-    ctx.fillStyle = '#69d2aa';
-    roundedRect(ctx, x, y, Math.max(3, fontSize * 0.22), panelHeight, 3);
+    ctx.fillStyle = '#75dcb2';
+    roundedRect(ctx, x, y, Math.max(3, fontSize * 0.19), panelHeight, 3);
     ctx.fill();
   }
 
   if (mapPreview) {
-    const mapX = horizontal ? x + pad : x + (panelWidth - mapWidth) / 2;
-    const mapY = horizontal ? y + (panelHeight - mapHeight) / 2 : y + pad;
+    const mapX = horizontal ? x + pad : x + (panelWidth - mapSize) / 2;
+    const mapY = horizontal ? y + (panelHeight - mapSize) / 2 : y + pad;
     ctx.save();
-    roundedRect(ctx, mapX, mapY, mapWidth, mapHeight, Math.max(7, fontSize * 0.32));
+    roundedRect(ctx, mapX, mapY, mapSize, mapSize, Math.max(7, fontSize * 0.28));
     ctx.clip();
-    ctx.drawImage(mapPreview, mapX, mapY, mapWidth, mapHeight);
-    drawMapPin(ctx, mapX + mapWidth / 2, mapY + mapHeight / 2 - fontSize * 0.26, fontSize * 1.28);
-    const attributionHeight = Math.max(13, fontSize * 0.9);
-    ctx.fillStyle = 'rgba(5, 12, 15, 0.84)';
-    ctx.fillRect(mapX, mapY + mapHeight - attributionHeight, mapWidth, attributionHeight);
+    ctx.drawImage(mapPreview, mapX, mapY, mapSize, mapSize);
+    drawMapPin(ctx, mapX + mapSize / 2, mapY + mapSize / 2 - fontSize * 0.25, fontSize * 1.35);
+    const attributionHeight = Math.max(14, Math.round(fontSize * 0.68));
+    ctx.fillStyle = 'rgba(5, 11, 14, 0.82)';
+    ctx.fillRect(mapX, mapY + mapSize - attributionHeight, mapSize, attributionHeight);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '500 ' + Math.max(6, fontSize * 0.34) + 'px Arial, sans-serif';
+    ctx.font = '500 ' + Math.max(6, fontSize * 0.32) + 'px Arial, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(fitText(ctx, '© OpenStreetMap contributors', mapWidth - 10), mapX + 5, mapY + mapHeight - attributionHeight * 0.27, mapWidth - 10);
+    ctx.fillText('© OpenStreetMap contributors', mapX + 5, mapY + mapSize - attributionHeight * 0.27, mapSize - 10);
     ctx.restore();
   }
 
-  const infoX = x + pad + (horizontal && mapPreview ? mapWidth + gap : 0);
-  const textX = infoX;
-  const textMax = Math.max(40, x + panelWidth - pad - textX);
-  let cursorY = y + pad + (!horizontal && mapPreview ? mapHeight + gap : 0);
+  const infoX = x + pad + (horizontal && mapPreview ? mapSize + gap : 0);
+  const textMax = Math.max(40, x + panelWidth - pad - infoX);
+  let cursorY = y + pad + (!horizontal && mapPreview ? mapSize + gap : 0);
 
-  if (options.showBrand) {
-    const logoSize = fontSize * 1.55;
-    drawBrand(ctx, infoX, cursorY - fontSize * 0.08, logoSize, '#80dfbd');
-    ctx.fillStyle = '#f5fbf8';
-    ctx.font = '800 ' + (fontSize * 1.12) + 'px Inter, Arial, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText('GPS Camera', infoX + logoSize + fontSize * 0.42, cursorY + fontSize * 0.92, Math.max(fontSize, textMax - logoSize - fontSize * 0.42));
-  } else {
-    ctx.fillStyle = '#f5fbf8';
-    ctx.font = '800 ' + (fontSize * 1.12) + 'px Inter, Arial, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText('GPS Camera', textX, cursorY + fontSize * 0.92, textMax);
-  }
-  cursorY += headerHeight;
-
+  // Location name is the primary line; source labels are intentionally not overprinted.
   ctx.textAlign = 'left';
   ctx.fillStyle = options.color;
-  ctx.font = '700 ' + (fontSize * 0.94) + 'px Inter, Arial, sans-serif';
-  ctx.fillText(fitText(ctx, title, textMax), textX, cursorY + fontSize * 0.72, textMax);
-  cursorY += lineHeight;
+  ctx.font = '800 ' + titleFont + 'px Inter, Arial, sans-serif';
+  ctx.fillText(fitText(ctx, title, textMax), infoX, cursorY + titleFont * 0.92, textMax);
+  cursorY += titleHeight;
 
   if (addressLines.length) {
-    ctx.fillStyle = '#e0e8e4';
+    ctx.fillStyle = '#f0f4f2';
     ctx.font = '500 ' + bodyFont + 'px Inter, Arial, sans-serif';
     for (const line of addressLines) {
-      ctx.fillText(line, textX, cursorY + bodyFont * 0.78, textMax);
-      cursorY += lineHeight;
+      ctx.fillText(line, infoX, cursorY + bodyFont * 0.92, textMax);
+      cursorY += Math.round(bodyFont * 1.34);
     }
   }
   if (coordinateLine) {
-    ctx.fillStyle = '#d9e8e1';
-    ctx.font = '600 ' + Math.max(9, fontSize * 0.72) + 'px ui-monospace, SFMono-Regular, Consolas, monospace';
-    ctx.fillText(fitText(ctx, coordinateLine, textMax), textX, cursorY + fontSize * 0.7, textMax);
-    cursorY += lineHeight;
+    ctx.fillStyle = '#d7e1dc';
+    ctx.font = '600 ' + coordinateFont + 'px ui-monospace, SFMono-Regular, Consolas, monospace';
+    ctx.fillText(fitText(ctx, coordinateLine, textMax), infoX, cursorY + coordinateFont * 0.95, textMax);
+    cursorY += Math.round(coordinateFont * 1.48);
   }
   if (hasTime) {
     ctx.fillStyle = '#ffffff';
-    ctx.font = '600 ' + bodyFont + 'px Inter, Arial, sans-serif';
-    ctx.fillText(fitText(ctx, options.dateTime, textMax), textX, cursorY + bodyFont * 0.78, textMax);
-    cursorY += lineHeight;
+    ctx.font = '700 ' + timeFont + 'px Inter, Arial, sans-serif';
+    ctx.fillText(fitText(ctx, options.dateTime, textMax), infoX, cursorY + timeFont * 0.95, textMax);
   }
-  const statuses = [options.locationLabel, options.timeLabel].filter(Boolean);
-  if (statuses.length) {
-    ctx.fillStyle = '#9cd9ba';
-    ctx.font = '700 ' + statusFont + 'px Inter, Arial, sans-serif';
-    for (const status of statuses) {
-      ctx.fillText(fitText(ctx, status, textMax), textX, cursorY + statusFont, textMax);
-      cursorY += statusGap;
-    }
+
+  // Small brand signature sits at the lower right, separate from the date/time.
+  if (options.showBrand) {
+    const brandSize = Math.max(fontSize * 0.82, 14);
+    const brandWidth = Math.min(textMax * 0.34, fontSize * 7.4);
+    const brandX = x + panelWidth - pad - brandWidth;
+    const brandY = y + panelHeight - pad - brandSize;
+    ctx.save();
+    ctx.globalAlpha = 0.9;
+    drawBrand(ctx, brandX, brandY + brandSize * 0.03, brandSize, '#8ddfc0');
+    ctx.fillStyle = '#dff8eb';
+    ctx.font = '800 ' + Math.max(8, fontSize * 0.58) + 'px Inter, Arial, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('GPS CAMERA', x + panelWidth - pad, brandY + brandSize * 0.75, brandWidth - brandSize - 6);
+    ctx.restore();
   }
+
   if (options.template === 'field') {
-    ctx.strokeStyle = 'rgba(139, 220, 183, 0.55)';
+    ctx.strokeStyle = 'rgba(139, 220, 183, 0.58)';
     ctx.lineWidth = Math.max(1, fontSize * 0.04);
-    roundedRect(ctx, x, y, panelWidth, panelHeight, Math.max(9, fontSize * 0.42));
+    roundedRect(ctx, x, y, panelWidth, panelHeight, Math.max(10, fontSize * 0.38));
     ctx.stroke();
   }
   ctx.restore();

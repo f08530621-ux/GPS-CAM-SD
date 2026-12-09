@@ -25,20 +25,20 @@ A mobile-first GPS Camera application built with React, TypeScript, Vite, Tailwi
 
 - Supports JPEG, PNG and WebP uploads.
 - Reads available EXIF date, camera and GPS values before editing.
-- Keeps the source Blob unchanged in memory and stores it alongside the separately exported JPEG when the user saves a photo.
+- Keeps the source image unchanged during editing. My Photos stores the stamped JPEG; when local storage is tight, the app removes duplicate saved source blobs and retains the finished export.
 - HEIC/HEIF is detected and reported with a conversion instruction; browser HEIC decoding is not assumed.
 
 ## Photo editor
 
-- Crop by percentage edges, rotate in 90-degree steps, choose one of three overlays, switch the label between horizontal/landscape (map beside details) and vertical/portrait (map above details), set bottom-left/right positioning, opacity, text scale, text colour, displayed address/coordinates, GPS Camera logo visibility, mini-map inset and JPEG quality.
+- Crop by percentage edges, rotate in 90-degree steps, choose one of three overlays, switch between horizontal/landscape and vertical/portrait, set bottom-left/right positioning, opacity, text scale, text colour, displayed address/coordinates, GPS Camera logo visibility, mini-map inset and JPEG quality.
 - Generates a new JPEG through Canvas; the original input is never overwritten.
-- Adds an original folded-map/location-pin/camera mark and the GPS Camera name to the exported image. The compact layout places a real OpenStreetMap tile preview beside the address, coordinates and timestamp when map tiles are available.
+- Uses a sample-style bottom strip: square map and red pin on the left; place name, address, coordinates and the actual photo date/time on the right. No 'current time', 'device capture time' or GPS-source status phrases are printed over the photograph.
 - Writes GPS latitude/longitude, reference directions and date/time EXIF fields when the browser library can encode them. For JPEG uploads it attempts to carry forward compatible source EXIF fields, removes stale image dimensions/orientation after rendering, and explicitly replaces GPS values when the selected location is manual.
-- Manual values are not presented as verified GPS evidence. A watermark label identifies device GPS, original photo EXIF, manual values or unavailable data.
+- Manual values remain identified in the editing interface and metadata. The exported label stays uncluttered and does not print source-status banners.
 
 ## Local data and offline behaviour
 
-- IndexedDB stores exported images, their source image Blob and saved favourite locations.
+- IndexedDB stores stamped JPEGs and favourite locations. It first attempts to retain the source image; if device storage is full, it removes older duplicate source blobs and retries with the final stamped JPEG.
 - Recent locations are stored in local storage.
 - Core camera capture, manual coordinate entry, crop/rotate, watermark rendering, JPEG export, local photo history and saved locations work without a backend. A previously installed PWA can load its cached application shell offline.
 - Search, reverse geocoding and live mini-map tiles are online-only. Place search and reverse geocoding use OpenStreetMap Nominatim; mini-map tiles use OpenStreetMap tiles with attribution embedded in the exported photo. When enabled, tile requests disclose the approximate map area requested to OpenStreetMap; the photograph itself is not uploaded. The mini-map is omitted when offline or when tile loading fails; map data is not fabricated or bundled.
@@ -104,10 +104,10 @@ The repository includes `.github/workflows/android-apk.yml`.
 - Every push to `main` and every pull request runs the Android build.
 - On GitHub, open **Actions → Android APK → latest successful run → Artifacts → gps-camera-sd-android-debug** and download the ZIP. It contains `app-debug.apk`.
 - The workflow also supports **Run workflow** from the Actions tab.
-- The dedicated **Publish Android release** workflow publishes a permanent GitHub Release when `.github/release-version.txt` changes on `main`. The current release target is **v1.1.0**.
+- The dedicated **Publish Android release** workflow publishes a permanent GitHub Release when `.github/release-version.txt` changes on `main`. The current release target is **v1.1.1**.
 - The release workflow uses a privately signed `app-release.apk` when all four Android signing secrets are configured. Otherwise, it publishes an installable debug-signed APK and marks it clearly as a test/sideload build.
 - For a stable signing identity and in-place upgrades, create a private Android keystore and add these GitHub repository Actions secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Do not commit the keystore or passwords to the repository. On Windows, generate the Base64 secret with `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release-key.jks"))`; on Linux/macOS use `base64 -w 0 release-key.jks`.
-- For a future release, update both `package.json`'s version and `.github/release-version.txt` (for example, `v1.1.1`) in one commit to `main`. The release workflow validates the version, builds Android and creates the GitHub Release automatically.
+- For a future release, update both `package.json`'s version and `.github/release-version.txt` (for example, `v1.1.2`) in one commit to `main`. The release workflow validates the version, builds Android and creates the GitHub Release automatically.
 
 ### Android installation
 

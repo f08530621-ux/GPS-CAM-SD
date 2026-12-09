@@ -24,9 +24,51 @@ function database() {
   return dbPromise;
 }
 
-export async function savePhoto(record: PhotoRecord) {
+function isQuotaError(error: unknown) {
+  return error instanceof DOMException && (
+    error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED'
+  );
+}
+
+async function removeStoredOriginalCopies(db: IDBPDatabase<GpsCameraDb>) {
+  const tx = db.transaction('photos', 'readwrite');
+  let cursor = await tx.store.openCursor();
+  while (cursor) {
+    const stored = cursor.value;
+    if (stored.originalImage) {
+      const compact = { ...stored };
+      delete compact.originalImage;
+      await cursor.update(compact);
+    }
+    cursor = await cursor.continue();
+  }
+  await tx.done;
+}
+
+/**
+ * First try to save both the finished JPEG and the source image.
+ * If the device quota is full, remove duplicate source blobs from existing records
+ * and retry with the finished stamped JPEG only. The export is never discarded.
+ */
+export async function savePhoto(record: PhotoRecord): Promise<boolean> {
   const db = await database();
-  await db.put('photos', record);
+  try {
+    await db.put('photos', record);
+    return Boolean(record.originalImage);
+  } catch (error) {
+    if (!isQuotaError(error)) throw error;
+  }
+
+  await removeStoredOriginalCopies(db);
+  const compact = { ...record };
+  delete compact.originalImage;
+  try {
+    await db.put('photos', compact);
+    return false;
+  } catch (error) {
+    if (isQuotaError(error)) throw new Error('DEVICE_STORAGE_FULL');
+    throw error;
+  }
 }
 
 export async function getPhotos() {

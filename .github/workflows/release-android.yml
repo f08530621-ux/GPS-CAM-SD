@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release tag, for example v1.1.0 (blank uses .github/release-version.txt)'
+        description: 'Release tag, for example v1.1.1 (blank uses .github/release-version.txt)'
         required: false
         type: string
 

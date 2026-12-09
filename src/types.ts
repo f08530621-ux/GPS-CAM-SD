@@ -29,7 +29,7 @@ export interface PhotoRecord {
   createdAt: string;
   title: string;
   image: Blob;
-  originalImage: Blob;
+  originalImage?: Blob;
   mimeType: string;
   captureMode: Mode;
   captureTime: string | null;
