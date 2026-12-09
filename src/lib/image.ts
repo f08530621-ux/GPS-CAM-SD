@@ -231,6 +231,9 @@ export async function renderStampedImage(
   const jpegUrl = canvas.toDataURL('image/jpeg', options.quality);
   try {
     const metadata = piexif.load(jpegUrl);
+    metadata['0th'] = metadata['0th'] ?? {};
+    metadata.Exif = metadata.Exif ?? {};
+    metadata.GPS = metadata.GPS ?? {};
     if (originalBlob.type === 'image/jpeg' || originalBlob.type === 'image/jpg') {
       try {
         const sourceMetadata = piexif.load(await blobAsDataUrl(originalBlob));
@@ -238,7 +241,7 @@ export async function renderStampedImage(
         metadata.Exif = { ...sourceMetadata.Exif, ...metadata.Exif };
         metadata.GPS = options.location.source === 'manual' ? {} : { ...sourceMetadata.GPS, ...metadata.GPS };
         metadata['1st'] = {};
-        metadata.thumbnail = null;
+        delete metadata.thumbnail;
         delete metadata['0th'][piexif.ImageIFD.Orientation];
         delete metadata['0th'][piexif.ImageIFD.ImageWidth];
         delete metadata['0th'][piexif.ImageIFD.ImageLength];
