@@ -1,4 +1,4 @@
-# GPS Camera SD
+# GPS Camera
 
 A mobile-first GPS Camera application built with React, TypeScript, Vite, Tailwind CSS 4, IndexedDB, Canvas, EXIF tooling and Capacitor 8 for Android packaging.
 
@@ -30,9 +30,9 @@ A mobile-first GPS Camera application built with React, TypeScript, Vite, Tailwi
 
 ## Photo editor
 
-- Crop by percentage edges, rotate in 90-degree steps, choose one of three overlays, set bottom-left/right positioning, opacity, text scale, text colour, displayed address/coordinates, logo visibility and JPEG quality.
+- Crop by percentage edges, rotate in 90-degree steps, choose one of three overlays, set bottom-left/right positioning, opacity, text scale, text colour, displayed address/coordinates, GPS Camera logo visibility, mini-map inset and JPEG quality.
 - Generates a new JPEG through Canvas; the original input is never overwritten.
-- Adds the original GPS Camera SD pin-camera mark to the exported image.
+- Adds an original folded-map/location-pin/camera mark and the GPS Camera name to the exported image. The compact layout places a real OpenStreetMap tile preview beside the address, coordinates and timestamp when map tiles are available.
 - Writes GPS latitude/longitude, reference directions and date/time EXIF fields when the browser library can encode them. For JPEG uploads it attempts to carry forward compatible source EXIF fields, removes stale image dimensions/orientation after rendering, and explicitly replaces GPS values when the selected location is manual.
 - Manual values are not presented as verified GPS evidence. A watermark label identifies device GPS, original photo EXIF, manual values or unavailable data.
 
@@ -41,7 +41,7 @@ A mobile-first GPS Camera application built with React, TypeScript, Vite, Tailwi
 - IndexedDB stores exported images, their source image Blob and saved favourite locations.
 - Recent locations are stored in local storage.
 - Core camera capture, manual coordinate entry, crop/rotate, watermark rendering, JPEG export, local photo history and saved locations work without a backend. A previously installed PWA can load its cached application shell offline.
-- Search, reverse geocoding and map tiles are online-only. Place search and reverse geocoding use OpenStreetMap Nominatim; maps use OpenStreetMap tiles. Map data is not bundled for offline use.
+- Search, reverse geocoding and live mini-map tiles are online-only. Place search and reverse geocoding use OpenStreetMap Nominatim; mini-map tiles use OpenStreetMap tiles with attribution embedded in the exported photo. The mini-map is omitted when offline or when tile loading fails; map data is not fabricated or bundled.
 - No analytics, accounts, cloud upload or app backend are included.
 
 ## Technology
@@ -117,7 +117,7 @@ The tag build uploads the debug APK to that GitHub Release. A debug APK is suita
 
 1. Download the APK from the workflow artifact or GitHub Release and extract it from the ZIP if applicable.
 2. Open the APK on Android and allow installation from that source when Android asks.
-3. Open GPS Camera SD and grant camera/location permissions only when needed.
+3. Open GPS Camera and grant camera/location permissions only when needed.
 4. For updates, install builds signed with the same signing key. Debug signing keys generated on different CI runners may differ, in which case Android requires uninstalling the prior test build first.
 
 ## Android build locally (optional)

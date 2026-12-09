@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.sudiptadas.gpscamsd',
-  appName: 'GPS Camera SD',
+  appName: 'GPS Camera',
   webDir: 'dist',
   bundledWebRuntime: false,
   android: { allowMixedContent: false }

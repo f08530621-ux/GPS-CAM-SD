@@ -101,6 +101,7 @@ export default function App() {
   const [showAddress, setShowAddress] = useState(true);
   const [showCoordinates, setShowCoordinates] = useState(true);
   const [showBrand, setShowBrand] = useState(true);
+  const [showMapPreview, setShowMapPreview] = useState(true);
   const [quality, setQuality] = useState(0.92);
   const [exportBlob, setExportBlob] = useState<Blob | null>(null);
   const [exportUrl, setExportUrl] = useState('');
@@ -490,7 +491,7 @@ export default function App() {
   };
 
   const makeWatermarkOptions = (): WatermarkOptions => ({
-    template, position, opacity, textScale, color: textColor, showAddress, showCoordinates, showBrand,
+    template, position, opacity, textScale, color: textColor, showAddress, showCoordinates, showBrand, showMapPreview,
     dateTime: displayDate(displayDateTime, timeZone, use24h),
     dateTimeExif: displayDateTime,
     timeZone: timeZone === 'Local device' ? currentTimezone() : timeZone,
@@ -595,7 +596,7 @@ export default function App() {
       <header className="topbar">
         <button className="brand" onClick={() => setTabAndCloseMenu('camera')} aria-label="GPS Camera SD home">
           <img src="./icons/gps-cam-sd.svg" alt="" />
-          <span><b>GPS CAMERA <em>SD</em></b><small>LOCATION PHOTO STUDIO</small></span>
+          <span><b>GPS CAMERA</b><small>LOCATION PHOTO STUDIO</small></span>
         </button>
         <div className="topbar-right">
           <span className="offline-indicator"><span className="status-dot" /> {navigator.onLine ? 'READY' : 'OFFLINE'}</span>
@@ -618,13 +619,13 @@ export default function App() {
           </nav>
           <div className="sidebar-bottom">
             <div className="privacy-card"><ShieldCheck size={19} /><div><b>Private by design</b><span>Photos stay on this device.</span></div></div>
-            <div className="version-note">GPS CAMERA SD <span>v1.0.0</span></div>
+            <div className="version-note">GPS CAMERA <span>v1.0.0</span></div>
           </div>
         </aside>
 
         <main className="main-content">
           <div className="page-heading">
-            <div><span className="eyebrow">GPS CAMERA SD / {tab.toUpperCase()}</span><h1>{activeTitle}</h1><p>{tab === 'camera' ? 'Capture a photograph with device-recorded location and time.' : tab === 'custom' ? 'Capture a photo, then choose the exact place and displayed timestamp.' : tab === 'upload' ? 'Stamp an existing image without changing the original file.' : tab === 'photos' ? 'Your exported photographs, saved locally.' : tab === 'locations' ? 'Keep frequently used places ready for your next photo.' : 'Control storage, privacy and display preferences.'}</p></div>
+            <div><span className="eyebrow">GPS CAMERA / {tab.toUpperCase()}</span><h1>{activeTitle}</h1><p>{tab === 'camera' ? 'Capture a photograph with device-recorded location and time.' : tab === 'custom' ? 'Capture a photo, then choose the exact place and displayed timestamp.' : tab === 'upload' ? 'Stamp an existing image without changing the original file.' : tab === 'photos' ? 'Your exported photographs, saved locally.' : tab === 'locations' ? 'Keep frequently used places ready for your next photo.' : 'Control storage, privacy and display preferences.'}</p></div>
             {hasImage && <span className="editing-pill"><span className="status-dot" /> EDITING PHOTO</span>}
           </div>
 
@@ -733,13 +734,14 @@ export default function App() {
                     <div className="toggle-list">
                       <label><span>Show address</span><input type="checkbox" checked={showAddress} onChange={(event) => { invalidateExport(); setShowAddress(event.target.checked); }} /></label>
                       <label><span>Show coordinates</span><input type="checkbox" checked={showCoordinates} onChange={(event) => { invalidateExport(); setShowCoordinates(event.target.checked); }} /></label>
-                      <label><span>GPS Camera SD logo</span><input type="checkbox" checked={showBrand} onChange={(event) => { invalidateExport(); setShowBrand(event.target.checked); }} /></label>
+                      <label><span>GPS Camera logo</span><input type="checkbox" checked={showBrand} onChange={(event) => { invalidateExport(); setShowBrand(event.target.checked); }} /></label>
+                      <label><span>Mini map inset (online)</span><input type="checkbox" checked={showMapPreview} onChange={(event) => { invalidateExport(); setShowMapPreview(event.target.checked); }} /></label>
                     </div>
                     <div className="position-row"><span>Position</span><div><button className={position === 'left' ? 'active' : ''} onClick={() => { invalidateExport(); setPosition('left'); }}>Bottom left</button><button className={position === 'right' ? 'active' : ''} onClick={() => { invalidateExport(); setPosition('right'); }}>Bottom right</button></div></div>
                     <div className="quality-row"><label className="field-label">JPEG quality<select value={quality} onChange={(event) => { invalidateExport(); setQuality(Number(event.target.value)); }}><option value="0.98">Maximum</option><option value="0.92">High (recommended)</option><option value="0.82">Balanced</option><option value="0.7">Smaller file</option></select></label><label className="field-label">Text colour<select value={textColor} onChange={(event) => { invalidateExport(); setTextColor(event.target.value); }}><option value="#ffffff">White</option><option value="#e5f4ef">Soft white</option><option value="#d6f5ff">Cool white</option></select></label></div>
                     <button className="button button-primary button-wide generate-button" onClick={() => void generatePreview()} disabled={rendering}><Focus size={17} /> {rendering ? 'Rendering photo…' : exportBlob ? 'Regenerate stamped photo' : 'Generate stamped photo'}</button>
                     {exportBlob && <div className="export-actions"><button className="button button-outline" onClick={downloadExport}><Download size={16} /> Download JPEG</button><button className="button button-dark" onClick={() => void persistExport()}><Save size={16} /> {savedPhotoId ? 'Saved locally' : 'Save to My Photos'}</button></div>}
-                    <div className="metadata-note"><Info size={14} /><span>Manually selected values are labelled. EXIF GPS and date fields are written to the new JPEG when supported; the original upload is retained unchanged.</span></div>
+                    <div className="metadata-note"><Info size={14} /><span>Manually selected values are labelled. EXIF GPS and date fields are written to the new JPEG when supported; the original upload is retained unchanged. The mini map uses OpenStreetMap tiles when online and is omitted when unavailable.</span></div>
                   </div>}
                 </section>
               </div>
@@ -768,7 +770,7 @@ export default function App() {
             <div className="panel settings-panel"><span className="eyebrow">DEVICE CAPABILITIES</span><h2>Browser compatibility</h2><div className="capability-list"><div><span>Secure context</span><b>{window.isSecureContext ? 'Available' : 'HTTPS required'}</b></div><div><span>Camera API</span><b>{'getUserMedia' in (navigator.mediaDevices ?? {}) ? 'Available' : 'Not available'}</b></div><div><span>Geolocation</span><b>{'geolocation' in navigator ? 'Available' : 'Not available'}</b></div><div><span>Offline storage</span><b>{'indexedDB' in window ? 'Available' : 'Not available'}</b></div></div></div>
           </section>}
 
-          <footer className="app-footer"><span>GPS CAMERA SD</span><span>LOCAL PROCESSING · TRANSPARENT METADATA · NO PHOTO UPLOADS</span></footer>
+          <footer className="app-footer"><span>GPS CAMERA</span><span>LOCAL PROCESSING · TRANSPARENT METADATA · NO PHOTO UPLOADS</span></footer>
         </main>
       </div>
 

@@ -10,9 +10,9 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/gps-cam-sd.svg', 'icons/apple-touch-icon.png', 'icons/gps-cam-sd-192.png', 'icons/gps-cam-sd-512.png'],
+      includeAssets: ['icons/gps-cam-sd.svg'],
       manifest: {
-        name: 'GPS Camera SD',
+        name: 'GPS Camera',
         short_name: 'GPS Camera',
         description: 'Capture and stamp photographs with transparent location and time information.',
         theme_color: '#0b1115',
@@ -22,8 +22,6 @@ export default defineConfig({
         start_url: './',
         scope: './',
         icons: [
-          { src: './icons/gps-cam-sd-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: './icons/gps-cam-sd-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
           { src: './icons/gps-cam-sd.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }
         ]
       },
